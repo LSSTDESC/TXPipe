@@ -51,7 +51,6 @@ class TXIngestStarCatalog(PipelineStage):
             f"{band_name}_psfMag",
             f"{band_name}_extendedness",
             f"{band_name}_calib_psf_reserved",
-            f"{band_name}_calib_psf_used",
             f"{band_name}_moments_flag",
             f"{band_name}_moments_g1",
             f"{band_name}_moments_g2",
