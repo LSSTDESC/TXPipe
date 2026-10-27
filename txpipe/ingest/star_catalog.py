@@ -124,6 +124,8 @@ class TXIngestStarCatalog(PipelineStage):
                     if name.startswith(prefix):
                         band[name.removeprefix(prefix)] = result_table[name]
                         
+                self.convert_trace(band)
+                
                 self.aliasing(stars, band)
 
         # Close cluster
@@ -133,3 +135,13 @@ class TXIngestStarCatalog(PipelineStage):
         g = group
         for txname, original in TXPIPE_PSF_COLUMNS.items():
             g[txname] = g[original]
+
+    def convert_trace(self, catalog):
+        """
+        Convert DM trace (actually trace radius) to output trace T=Ixx+Iyy.
+        """
+        # convert from DM definition of trace radius here to T=Ixx+Iyy:
+        # https://github.com/lsst/pipe_tasks/blob/5b638a483d09ed1f198072a9ffe4e0f720393226/python/lsst/pipe/tasks/functors.py#L2173
+
+        catalog["moments_trace"] = 2 * (catalog["moments_trace"])**2
+        catalog["moments_psf_trace"] = 2 * (catalog["moments_psf_trace"])**2
