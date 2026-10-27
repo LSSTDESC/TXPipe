@@ -5,6 +5,17 @@ from ceci.config import StageParameter
 from dask.distributed import Client
 import lsdb
 
+TXPIPE_PSF_COLUMNS = {
+    "psf_reserved" : "calib_psf_reserved",
+    "measured_mom_flag" : "moments_flag",
+    "measured_g1": "moments_g1",
+    "measured_g2": "moments_g2",
+    "measured_T" : "moments_trace",
+    "model_mom_flag": "moments_psf_flag",
+    "model_g1" : "moments_psf_g1",
+    "model_g2" : "moments_psf_g2",
+    "model_T" : "moments_psf_trace",
+}
 
 class TXIngestStarCatalog(PipelineStage):
     """
@@ -41,15 +52,16 @@ class TXIngestStarCatalog(PipelineStage):
             f"{band_name}_extendedness",
             f"{band_name}_calib_psf_reserved",
             f"{band_name}_calib_psf_used",
-            f"{band_name}_moments_psf_flag",
+            f"{band_name}_moments_flag",
             f"{band_name}_moments_g1",
             f"{band_name}_moments_g2",
             f"{band_name}_moments_trace",
+            f"{band_name}_moments_psf_flag",
             f"{band_name}_moments_psf_g1",
             f"{band_name}_moments_psf_g2",
             f"{band_name}_moments_psf_trace",
+            
             f"{band_name}_hsm_moments_flag",
-
             f"{band_name}_hsm_moments_03",
             f"{band_name}_hsm_moments_04",
             f"{band_name}_hsm_moments_12",
@@ -59,7 +71,6 @@ class TXIngestStarCatalog(PipelineStage):
             f"{band_name}_hsm_moments_30",
             f"{band_name}_hsm_moments_31",
             f"{band_name}_hsm_moments_40",
-
             f"{band_name}_hsm_momentsPsf_03",
             f"{band_name}_hsm_momentsPsf_04",
             f"{band_name}_hsm_momentsPsf_12",
@@ -76,7 +87,7 @@ class TXIngestStarCatalog(PipelineStage):
         catalog = lsdb.open_catalog(hats_path, columns=columns, filters=cuts)
 
         return catalog
-
+        
     def run(self):
         """
         For each band, get the catalog and write into a group of the
@@ -113,6 +124,13 @@ class TXIngestStarCatalog(PipelineStage):
                 for name in result_table.columns:
                     if name.startswith(prefix):
                         band[name.removeprefix(prefix)] = result_table[name]
+                        
+                self.aliasing(stars, band)
 
         # Close cluster
         client.close()
+        
+    def aliasing(self, outfile, group):
+        g = group
+        for txname, original in TXPIPE_PSF_COLUMNS.items():
+            g[txname] = g[original]
