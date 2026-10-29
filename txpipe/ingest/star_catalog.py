@@ -2,9 +2,6 @@ from ..base_stage import PipelineStage
 from ..data_types import HDFFile
 from ceci.config import StageParameter
 
-from dask.distributed import Client
-import lsdb
-
 TXPIPE_PSF_COLUMNS = {
     "psf_reserved" : "calib_psf_reserved",
     "measured_mom_flag" : "moments_flag",
@@ -34,12 +31,16 @@ class TXIngestStarCatalog(PipelineStage):
 
     config_options = {
         "bands": StageParameter(list, ["r", "i", "z"], msg="Bands to get for catalog."),
+        "hats_path": str,
+        "num_lsdb_daskwokers": int
     }
 
     def get_star_catalog(self, band_name):
         """
         Function to retrieve a lsdb catalog from the HATS files.
         """
+
+        import lsdb
 
         columns = [
             "objectId",
@@ -51,6 +52,7 @@ class TXIngestStarCatalog(PipelineStage):
             f"{band_name}_psfMag",
             f"{band_name}_extendedness",
             f"{band_name}_calib_psf_reserved",
+            f"{band_name}_calib_psf_used",
             f"{band_name}_moments_flag",
             f"{band_name}_moments_g1",
             f"{band_name}_moments_g2",
@@ -93,8 +95,13 @@ class TXIngestStarCatalog(PipelineStage):
         HDF5 file while stripping the band name from the variables.
         """
 
+        from dask.distributed import Client
+        import lsdb
+
         # Make Dask cluster
-        client = Client(n_workers=10, memory_limit="auto")
+        num_workers = self.config["num_lsdb_daskwokers"]
+        print(f"Setting up dask cluster for LSDB with {num_workers} workers.")
+        client = Client(n_workers=num_workers, memory_limit="auto")
 
         # Get the catalog
         bands = self.config["bands"]
@@ -108,7 +115,7 @@ class TXIngestStarCatalog(PipelineStage):
                 print(f"Querying {band_name}-band...")
 
                 result_table = self.get_star_catalog(band_name).compute()
-
+                
                 print(f"Number of {band_name}-band rows returned: {len(result_table)}")
 
                 band = stars.create_group(band_name, track_order=True)
@@ -122,10 +129,11 @@ class TXIngestStarCatalog(PipelineStage):
 
                 for name in result_table.columns:
                     if name.startswith(prefix):
-                        band[name.removeprefix(prefix)] = result_table[name]
+                        if name[-5:] == 'trace':
+                            band[name.removeprefix(prefix)] = self.convert_trace(result_table[name])
+                        else:
+                            band[name.removeprefix(prefix)] = result_table[name]
                         
-                self.convert_trace(band)
-                
                 self.aliasing(stars, band)
 
         # Close cluster
@@ -136,12 +144,10 @@ class TXIngestStarCatalog(PipelineStage):
         for txname, original in TXPIPE_PSF_COLUMNS.items():
             g[txname] = g[original]
 
-    def convert_trace(self, catalog):
+    def convert_trace(self, trace_radius):
         """
-        Convert DM trace (actually trace radius) to output trace T=Ixx+Iyy.
+        Convert trace radius to trace T=Ixx+Iyy.
+        
+        See DM def of trace (actually trace radius) here: https://github.com/lsst/pipe_tasks/blob/5b638a483d09ed1f198072a9ffe4e0f720393226/python/lsst/pipe/tasks/functors.py#L2173
         """
-        # convert from DM definition of trace radius here to T=Ixx+Iyy:
-        # https://github.com/lsst/pipe_tasks/blob/5b638a483d09ed1f198072a9ffe4e0f720393226/python/lsst/pipe/tasks/functors.py#L2173
-
-        catalog["moments_trace"] = 2 * (catalog["moments_trace"])**2
-        catalog["moments_psf_trace"] = 2 * (catalog["moments_psf_trace"])**2
+        return 2 * trace_radius**2
