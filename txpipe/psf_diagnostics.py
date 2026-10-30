@@ -12,15 +12,22 @@ from .shear_calibration import Calibrator
 STAR_PSF_USED = 0
 STAR_PSF_RESERVED = 1
 STAR_TYPES = [STAR_PSF_USED, STAR_PSF_RESERVED]
-STAR_TYPE_NAMES = ["PSF-used", "PSF-reserved"]
+STAR_TYPE_NAMES = ["used PSF stars", "reserved PSF stars"]
 STAR_COLORS = ["blue", "orange", "green"]
 
+LABELS = {
+    'dg1': r'$g_{1,\rm meas} - g_{1,\rm model}$',
+    'dg2': r'$g_{2,\rm meas} - g_{2,\rm model}$',
+    'de1': r'$e_{1,\rm meas} - e_{1,\rm model}$',
+    'de2': r'$e_{2,\rm meas} - e_{2,\rm model}$',
+    'dTT': r'$(T_{\rm meas}-T_{\rm model}) / T_{\rm meas}$',
+}
 
 class TXPSFDiagnostics(PipelineStage):
     """
     Make histograms of PSF values
 
-    This makes histograms of e1 and e2 residuals, and of the fractional
+    This makes histograms of shape_1 and shape_2 residuals, and of the fractional
     PSF size excess.
     """
 
@@ -28,12 +35,16 @@ class TXPSFDiagnostics(PipelineStage):
 
     inputs = [("star_catalog", HDFFile)]
     outputs = [
-        ("e1_psf_residual_hist", PNGFile),
-        ("e2_psf_residual_hist", PNGFile),
+        ("shape1_psf_residual_hist", PNGFile),
+        ("shape2_psf_residual_hist", PNGFile),
         ("T_frac_psf_residual_hist", PNGFile),
         ("star_psf_stats", YamlFile),
     ]
-    config_options = {}
+    config_options = {
+        'shape': StageParameter(str, 'e', msg="Use ellipticity (e) or reduced shear (g) definition of second-moment PSF shape."),
+        'band': StageParameter(str, 'r', msg="What band to plot. For now code only compatible with one at a time."),
+        'used': StageParameter(bool, False, msg="Include used stars in diagnostics (default False)."),
+    }
 
     def run(self):
         # PSF tests
@@ -45,21 +56,21 @@ class TXPSFDiagnostics(PipelineStage):
         # the thing we want to histogram, the name, label, and range
         plotters = [
             self.plot_histogram(
-                lambda d: (d["measured_e1"] - d["model_e1"]),
-                "e1_psf_residual",
-                "$e_{1}-e_{1,psf}$",
+                lambda d: (d[f"measured_{self.config['shape']}1"] - d[f"model_{self.config['shape']}1"]),
+                "shape1_psf_residual",
+                LABELS[f'd{self.config['shape']}1'],
                 np.linspace(-0.1, 0.1, 51),
             ),
             self.plot_histogram(
-                lambda d: (d["measured_e2"] - d["model_e2"]),
-                "e2_psf_residual",
-                "$e_{2}-e_{2,psf}$",
+                lambda d: (d[f"measured_{self.config['shape']}2"] - d[f"model_{self.config['shape']}2"]),
+                "shape2_psf_residual",
+                LABELS[f'd{self.config['shape']}2'],
                 np.linspace(-0.1, 0.1, 51),
             ),
             self.plot_histogram(
                 lambda d: (d["measured_T"] - d["model_T"]) / d["measured_T"],
                 "T_frac_psf_residual",
-                "$(T-T{psf})/T{psf}$",
+                LABELS['dTT'],
                 np.linspace(-0.1, 0.1, 51),
             ),
         ]
@@ -75,16 +86,21 @@ class TXPSFDiagnostics(PipelineStage):
         # so the plotters should handle this.
         chunk_rows = 10000
         star_cols = [
-            "measured_e1",
-            "model_e1",
-            "measured_e2",
-            "model_e2",
+            f"measured_{self.config['shape']}1",
+            f"model_{self.config['shape']}1",
+            f"measured_{self.config['shape']}2",
+            f"model_{self.config['shape']}2",
             "measured_T",
             "model_T",
             "calib_psf_used",
             "calib_psf_reserved",
         ]
-        iter_star = self.iterate_hdf("star_catalog", "stars", star_cols, chunk_rows)
+        iter_star = self.iterate_hdf(
+            "star_catalog",
+            f"stars/{self.config['band']}", 
+            star_cols,
+            chunk_rows,
+        )
 
         # Now loop through each chunk of input data, one at a time.
         # Each time we get a new segment of data, which goes to all the plotters
@@ -119,8 +135,13 @@ class TXPSFDiagnostics(PipelineStage):
         from parallel_statistics import ParallelHistogram, ParallelMeanVariance
 
         print(f"Plotting {output_name}")
-        counters = {s: ParallelHistogram(edges) for s in STAR_TYPES}
-        stats = ParallelMeanVariance(len(STAR_TYPES))
+        
+        if self.config['used']:
+            counters = {s: ParallelHistogram(edges) for s in STAR_TYPES}
+            stats = ParallelMeanVariance(len(STAR_TYPES))
+        else:
+            counters = {STAR_PSF_RESERVED: ParallelHistogram(edges)}
+            stats = ParallelMeanVariance(1)
 
         while True:
             data = yield
@@ -132,7 +153,7 @@ class TXPSFDiagnostics(PipelineStage):
             # from the full data set
             value = function(data)
 
-            for s in STAR_TYPES:
+            for s in counters.keys():
                 r = data["star_type"] == s
                 # build up histogram
                 d = value[r]
@@ -143,25 +164,43 @@ class TXPSFDiagnostics(PipelineStage):
                 stats.add_data(s, d[np.isfinite(d)])
 
         counts = {}
-        for s in STAR_TYPES:
+        for s in counters.keys():
             counts[s] = counters[s].collect(self.comm)
 
-        fig = self.open_output(output_name + "_hist", wrapper=True, figsize=(6, 15))
-        for s in STAR_TYPES:
-            plt.subplot(len(STAR_TYPES), 1, s + 1)
-            manual_step_histogram(edges, counts[s], color=STAR_COLORS[s], label=STAR_TYPE_NAMES[s])
+        n, mu, sigma2 = stats.collect(self.comm)
+        
+        results = {}
+        for s in counters.keys():
+            name = STAR_TYPE_NAMES[s]
+            if self.config['used']:
+                results[f"{output_name}_{name}_n"] = int(n[s])
+                results[f"{output_name}_{name}_mu"] = float(mu[s])
+                results[f"{output_name}_{name}_std"] = float(sigma2[s] ** 0.5)
+            else:
+                results[f"{output_name}_{name}_n"] = int(n)
+                results[f"{output_name}_{name}_mu"] = float(mu)
+                results[f"{output_name}_{name}_std"] = float(sigma2 ** 0.5)
+
+        fig = self.open_output(
+            output_name + "_hist",
+            wrapper=True,
+            figsize=(6, int(5 * len(counters.keys()) + 0.5)),
+        )
+        
+        for s in counters.keys():
+            mean = results[f"{output_name}_{STAR_TYPE_NAMES[s]}_mu"]
+            plt.subplot(len(counters.keys()), 1, 2 - s)
+            manual_step_histogram(
+                edges, counts[s], 
+                color=STAR_COLORS[s],
+                label=f'{mean:.5f}',
+            )
+            plt.axvline(0, color='grey', alpha=0.5)
             plt.title(STAR_TYPE_NAMES[s])
             plt.xlabel(xlabel)
             plt.ylabel(r"$N_{stars}$")
+            plt.legend(frameon=False)
         fig.close()
-
-        n, mu, sigma2 = stats.collect(self.comm)
-        results = {}
-        for s in STAR_TYPES:
-            name = STAR_TYPE_NAMES[s]
-            results[f"{output_name}_{name}_n"] = int(n[s])
-            results[f"{output_name}_{name}_mu"] = float(mu[s])
-            results[f"{output_name}_{name}_std"] = float(sigma2[s] ** 0.5)
 
         return results
 
@@ -213,9 +252,9 @@ class TXPSFMomentCorr(PipelineStage):
 
         self.save_stats(moments_stats)
 
-    def load_stars(self):
+    def load_stars(self, band):
         with self.open_input("star_catalog") as f:
-            g = f["stars"]
+            g = f[f"stars/{band}"]
             ra = g["ra"][:]
             dec = g["dec"][:]
             e1meas = g["measured_e1"][:]
