@@ -12,6 +12,7 @@ import ceci
 import pickle
 import warnings
 
+
 class CLClusterEnsembleProfiles(CLClusterSourceSelect):
     """Compute stacked radial shear profiles of ensembles of clusters.
 
@@ -19,7 +20,8 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
     of each cluster, using CLMM, and stacks them. Clusters with no background sources are
     skipped, and ensembles with fewer than two usable clusters are not stacked.
 
-    The sources of each cluster are its pairs from CLClusterSourceSelect. Their shears are
+    The sources of each cluster are its pairs from CLClusterSourceSelect (with the variant
+    pairs of an AnaCal catalog, those in the baseline sample: index/selection). Their shears are
     calibrated with the response of the sources of their stack from CLClusterShearCalibrator
     in cluster_shear_response (shear_calibration "cluster"), or not at all ("none", for true
     shears or catalogs without a response), and their quantities are saved in
@@ -73,27 +75,27 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         import astropy
         import h5py
         import clmm
-        import clmm.cosmology.ccl 
-        
+        import clmm.cosmology.ccl
+
         bin_min = self.config["r_min"]
         bin_max = self.config["r_max"]
         self.distance_bins = clmm.dataops.make_bins(bin_min, bin_max, nbins=self.config["nbins"], method="evenlog10width")
 
-        print (self.distance_bins) 
+        print (self.distance_bins)
         self.coordinate_system = self.config["coordinate_system"]
-        print (self.coordinate_system) 
+        print (self.coordinate_system)
         self.profile_type = "delta_sigma" if self.config["delta_sigma"] else "reduced_shear"
 
-        
+
         with self.open_input("fiducial_cosmology", wrapper=True) as f:
             ccl_cosmo = f.to_ccl()
             self.clmm_cosmo = clmm.cosmology.ccl.CCLCosmology()
             self.clmm_cosmo.set_be_cosmo(ccl_cosmo)
-                 
-        clusters_in_bins, bin_attrs = self.load_cluster_catalog_tomography_group() 
+
+        clusters_in_bins, bin_attrs = self.load_cluster_catalog_tomography_group()
         clusters_list_of_source_lists = self.get_source_data(clusters_in_bins)
         self.write_source_quantities(clusters_in_bins, clusters_list_of_source_lists)
-        cluster_stack_dict = self.make_ensemble(clusters_in_bins, bin_attrs, clusters_list_of_source_lists) 
+        cluster_stack_dict = self.make_ensemble(clusters_in_bins, bin_attrs, clusters_list_of_source_lists)
         pickle.dump(cluster_stack_dict, open(self.get_output("cluster_profiles"), 'wb'))
 
     def get_source_data(self, clusters_in_bins):
@@ -174,6 +176,10 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
             sample_start = f["catalog/cluster_sample_start"][:]
             sample_count = f["catalog/cluster_sample_count"][:]
             search_angle = f["catalog/cluster_theta_max_arcmin"][:]
+            # AnaCal: the pairs have a selection for each shear variant (CLClusterSourceSelect)
+            use_variant_pairs = bool(f["index"].attrs.get("use_variant_pairs", False))
+            if use_variant_pairs and "selection" not in f["index"]:
+                raise ValueError("cluster_shear_selection has use_variant_pairs but no index/selection")
             for cluster_list in clusters_in_bins.values():
                 for cluster in cluster_list:
                     i = catalog_row[cluster["id"]]
@@ -185,6 +191,11 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
                     rows = slice(sample_start[i], sample_start[i] + sample_count[i])
                     distance = f["index/distance_arcmin"][rows]
                     near = distance <= max_angle * (1 + 1e-6)
+                    # The pairs of an AnaCal catalog also have the sources of the sheared
+                    # selections only, for CLClusterShearCalibrator: the profile uses those
+                    # of the baseline sample
+                    if use_variant_pairs:
+                        near = near & f["index/selection"][rows]
                     cluster_source_index[cluster["id"]] = f["index/source_index"][rows][near]
                     cluster_source_dist[cluster["id"]] = distance[near]
                     if radial_calibration:
@@ -282,7 +293,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
                         pzbins=pdf_z,
                         pzpdf=np.repeat(pdf_pz, 2, axis=0) if len(pdf_pz) == 1 else pdf_pz,
                         )[:len(pdf_pz)]
-        elif criterion in ["zmode", "ztrue", "zmean", "zmedian"]:
+        elif criterion in ["zmode", "ztrue", "zmean", "zmedian", "mean_z"]:
             if is_deltasigma:
                 z_source = data["redshift"][index]
                 sigma_c = clmm_cosmo.eval_sigma_crit(z_cluster, z_source)
@@ -290,7 +301,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
             pass
         else:
             raise NotImplementedError(f"Not implemented {criterion} weighting")
-            
+
         g1 = data["g1"][index]
         g2 = data["g2"][index]
         # Calibrate the shears, with one calibrator per radial bin when radial_bin is given
@@ -322,7 +333,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
             sigma_c=sigma_c,
             validate_input=True,
         )
-        
+
         sources = {
             "ra": data["ra"][index],
             "dec": data["dec"][index],
@@ -366,10 +377,10 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         import clmm
         bin_units = self.config["bin_units"].lower()
         # load cluster shear catalog using similar astropy table set up as cluster catalog
-        
-        # Create empty cluster ensemble 
-        cluster_ensemble = clmm.ClusterEnsemble(cluster_ensemble_id) 
-        
+
+        # Create empty cluster ensemble
+        cluster_ensemble = clmm.ClusterEnsemble(cluster_ensemble_id)
+
         # Loop through clusters and calculate the profiles
         ncluster = len(cluster_list)
         print('Ncluster', ncluster)
@@ -407,9 +418,9 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
             )
             #print(galcat.meta)
             galcat['theta'] = galcat['distance_arcmin']*np.pi/(60*180) # CLMM galcat requires a column called "theta" in radians
-            galcat['z'] = np.zeros(len(galcat)) # clmm needs a column named 'z' but all computation have been done 
+            galcat['z'] = np.zeros(len(galcat)) # clmm needs a column named 'z' but all computation have been done
                                                 # in source_select_compute --> don't need it here, filling dummy array
-            
+
             # Instantiating a CLMM galaxy cluster object
 
             gc_object = clmm.GalaxyCluster(
@@ -423,9 +434,9 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
 
             # Compute radial profile for the current cluster
             gc_object.make_radial_profile(
-                    bin_units, 
+                    bin_units,
                     bins=self.distance_bins,
-                    cosmo=self.clmm_cosmo, 
+                    cosmo=self.clmm_cosmo,
                     tan_component_in = "tangential_comp_clmm", # name given in galcat above
                     cross_component_in = "cross_comp_clmm", # name given in galcat above
                     tan_component_out = "tangential_comp",
@@ -442,7 +453,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
                 # Add the profile to the ensemble
             cluster_ensemble.add_individual_radial_profile(
                     galaxycluster=gc_object,
-                    profile_table=gc_object.profile, 
+                    profile_table=gc_object.profile,
                     tan_component="tangential_comp",
                     cross_component="cross_comp",
                     weights="W_l")
@@ -456,9 +467,9 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
 
         # Individual profile for all cluster of the ensemble have been computed in the loop above
         # Now, compute the stacked profile of the ensemble
-        cluster_ensemble.make_stacked_radial_profile(tan_component="tangential_comp", cross_component="cross_comp", weights="W_l")  
+        cluster_ensemble.make_stacked_radial_profile(tan_component="tangential_comp", cross_component="cross_comp", weights="W_l")
         print("cluster ensemble computed")
-            
+
         #compute sample covariance
         if self.config["cov_type"] == "sample_covariance":
             cluster_ensemble.compute_sample_covariance(tan_component="tangential_comp", cross_component="cross_comp")
@@ -467,14 +478,14 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         elif self.config["cov_type"] == "bootstrap_covariance":
             cluster_ensemble.compute_bootstrap_covariance(tan_component="tangential_comp", cross_component="cross_comp", n_bootstrap = self.config["bootstrap_nboot"])
         print("covariance computed")
-    
+
         return cluster_ensemble
-   
-    
+
+
     def load_cluster_catalog_tomography_group(self):
         print("Loading binned cluster catalog")
         from astropy.table import Table
-        
+
         with self.open_input("cluster_catalog_tomography") as f:
             clusters_in_bins = {
                 key: self.load_cluster_list(group=group)
@@ -483,7 +494,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
             # the redshift and richness edges of each bin
             bin_attrs = {key: dict(group.attrs) for key, group in f["cluster_bin"].items()}
 
-            
+
         return clusters_in_bins, bin_attrs
 
     def make_ensemble(self, clusters_in_bins, bin_attrs, clusters_list_of_source_lists):
@@ -496,9 +507,9 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
             else :
                 cluster_stack = None
             print('cl_ensemble_created')
-            
-            #dict(dset_out[i].attrs), dset_out[i]['redshift'][:].size) 
-            
+
+            #dict(dset_out[i].attrs), dset_out[i]['redshift'][:].size)
+
             binned_cluster_stack[key]={'cluster_bin_edges':bin_attrs[key], 'n_cl':len(clusters), 'clmm_cluster_ensemble':cluster_stack, 'profile_type': self.profile_type}
 
         return binned_cluster_stack

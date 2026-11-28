@@ -2,9 +2,19 @@ import gc
 import numpy as np
 from ...base_stage import PipelineStage
 from ...data_types import ShearCatalog, HDFFile, PhotozPDFFile, FiducialCosmology, TomographyCatalog, ShearCatalog, CatalogSelection
-from .utils import iterate_source_catalog
+from .utils import iterate_source_catalog, SHEAR_VARIANT_SUFFIXES
+from ...utils import read_shear_catalog_type
 import yaml
 import warnings
+
+# The selections of each pair of an AnaCal catalog, one per shear variant: the source
+# passes the cuts of shear_selection for that variant and is behind the cluster for
+# that variant of its redshift. The baseline one, the sample of CLClusterEnsembleProfiles,
+# also has the baseline tomographic bin (with require_tomo_bin), as the pairs of the other
+# catalogs; the bins of the sheared variants (bin_1p, ...) are applied by
+# CLClusterShearCalibrator from shear_bin_assignments.
+PAIR_SELECTIONS = [f"selection{suf}" for suf in ("",) + SHEAR_VARIANT_SUFFIXES]
+
 
 class CLClusterSourceSelect(PipelineStage):
     """Find the background sources of each cluster.
@@ -35,7 +45,7 @@ class CLClusterSourceSelect(PipelineStage):
         "chunk_rows": 100_000,  # rows to read at once from source cat
         "max_radius": 10.0,  # Mpc
         "delta_z": 0.1,
-        "redshift_cut_criterion": "zmode",  # pdf / mean / true / median / tomo_bins
+        "redshift_cut_criterion": "zmode",  # pdf / zmode / zmean / zmedian / ztrue / mean_z / tomo_bins
         "redshift_cut_criterion_pdf_fraction": 0.9,  # pdf / mean / true / median
         "use_radius": True,
         "max_angle": 30, # arcmin
@@ -75,19 +85,45 @@ class CLClusterSourceSelect(PipelineStage):
         # Store the neighbours for each cluster
         per_cluster_data = [list() for i in range(ncluster)]
 
-        # Buffer in redshift behind each object        
+        # Buffer in redshift behind each object
         delta_z = self.config["delta_z"]
+
+        criterion = self.config["redshift_cut_criterion"]
+        self.use_variant_pairs = read_shear_catalog_type(self) == "anacal"
+        # The background cut must be evaluated on each sheared variant of the
+        # redshift:
+        if self.use_variant_pairs and criterion not in ("mean_z", "ztrue"):
+            raise ValueError(
+                f"redshift_cut_criterion {criterion} has no sheared redshifts, "
+                "so the selection response of the cut would be missing: "
+                "use mean_z (or ztrue for simulations) with an AnaCal catalog"
+            )
 
         # Loop through the source catalog.
         require_tomo_bin = self.config["require_tomo_bin"]
-        for s, e, data in iterate_source_catalog(self, self.config["redshift_cut_criterion"], read_selection=True, read_tomo_bin=require_tomo_bin):
+        for s, e, data in iterate_source_catalog(self, criterion, read_selection=True, read_tomo_bin=require_tomo_bin,
+                                                 read_shear_variants=self.use_variant_pairs):
             print(f"Process {self.rank} processing chunk {s:,} - {e:,}")
 
-            # The sources are the objects that pass the selection cuts
-            # and, with require_tomo_bin, are in a tomographic bin
-            wl_sample = data["selection"]
-            if require_tomo_bin:
-                wl_sample = wl_sample & (data["bin"] >= 0)
+            if self.use_variant_pairs:
+                # the objects in the basic selection of any variant.
+                # the tomographic bins are applied on each variant later.
+                # We need to keep sources pass any of the variant to have a
+                # complete sample for the selection bias estimation
+                wl_sample = data["selection"].copy()
+                for suf in SHEAR_VARIANT_SUFFIXES:
+                    wl_sample |= data[f"selection{suf}"]
+                # we cannot do selection on data["bin"] since
+                # we need data["bin_1p"], data["bin_1m"] etc
+                # However, they are not in shear_tomography_catalog
+                # but in shear_bin_assignments.
+                # require_tomo_bin are defered to self.variant_pair_selection
+            else:
+                # The sources are the objects that pass the selection cuts
+                # and, with require_tomo_bin, are in a tomographic bin
+                wl_sample = data["selection"]
+                if require_tomo_bin:
+                    wl_sample = wl_sample & (data["bin"] >= 0)
             wl_index = np.flatnonzero(wl_sample)
             if wl_index.size == 0:
                 continue
@@ -109,16 +145,24 @@ class CLClusterSourceSelect(PipelineStage):
                     continue
 
                 cluster_z = clusters[cluster_index]["redshift"]
-                # # Cut down to clusters that are in front of this galaxy
-                z_good = self.select_on_redshift(data, gal_index, cluster_z, delta_z)
-                
+                if self.use_variant_pairs:
+                    # keep the sources in the selection of the baseline or any
+                    # variant (cuts and behind the cluster)
+                    pair_selections = self.variant_pair_selection(data, gal_index, cluster_z, delta_z, require_tomo_bin)
+                    z_good = pair_selections.any(axis=1)
+                    pair_selections = pair_selections[z_good]
+                else:
+                    # # Cut down to clusters that are in front of this galaxy
+                    z_good = self.select_on_redshift(data, gal_index, cluster_z, delta_z)
+                    pair_selections = None
+
                 gal_index = gal_index[z_good]
                 distance = distance[z_good]
 
                 if gal_index.size == 0:
                     continue
 
-                per_cluster_data[cluster_index].append((data["original_index"][gal_index], distance))
+                per_cluster_data[cluster_index].append((data["original_index"][gal_index], distance, pair_selections))
 
             gc.collect()
 
@@ -136,7 +180,7 @@ class CLClusterSourceSelect(PipelineStage):
             total_count = my_total_count
         else:
             total_count = int(self.comm.allreduce(my_total_count))
-        
+
         # The root process saves all the data. First it setps up the output
         # file here.
         if self.rank == 0:
@@ -155,6 +199,10 @@ class CLClusterSourceSelect(PipelineStage):
             index_group.create_dataset("source_index", shape=(total_count,), dtype=np.int64)
             index_group.create_dataset("cluster_id", shape=(total_count,), dtype=np.int64)
             index_group.create_dataset("distance_arcmin", shape=(total_count,), dtype=np.float64)
+            index_group.attrs["use_variant_pairs"] = self.use_variant_pairs
+            if self.use_variant_pairs:
+                for name in PAIR_SELECTIONS:
+                    index_group.create_dataset(name, shape=(total_count,), dtype=bool)
 
 
         # Now we loop through each cluster and collect all the galaxies
@@ -170,20 +218,23 @@ class CLClusterSourceSelect(PipelineStage):
 
             if len(per_cluster_data[i]) == 0:
                 # If there is no background data for this cluster
-                # for this particular processor then we just send
-                # an empty array
+                # for this particular processor then we just send
+                # an empty array
                 indices = np.zeros(0, dtype=int)
                 distances = np.zeros(0)
+                # the pair selections exist only for AnaCal catalogs
+                pair_selections = np.zeros((0, len(PAIR_SELECTIONS)), dtype=bool) if self.use_variant_pairs else None
             else:
                 # Each process flattens the list of all the galaxies for this cluster
                 indices = np.concatenate([d[0] for d in per_cluster_data[i]])
                 distances = np.concatenate([d[1] for d in per_cluster_data[i]])
+                pair_selections = np.concatenate([d[2] for d in per_cluster_data[i]]) if self.use_variant_pairs else None
 
 
             # If we are running in parallel then collect together the values from
             # all the processes
             if self.comm is not None:
-                indices, distances = self.collect(indices, distances)
+                indices, distances, pair_selections = self.collect(indices, distances, pair_selections)
 
             # Only the root process does the writing, so the others just
             # go to the next set of clusters.
@@ -195,12 +246,17 @@ class CLClusterSourceSelect(PipelineStage):
                 srt = indices.argsort()
                 indices = indices[srt]
                 distances = distances[srt]
-            
+                if pair_selections is not None:
+                    pair_selections = pair_selections[srt]
+
             # And finally write out all the data from the root process.
             n = indices.size
             # First we write out the information about the clusters,
             # and the index into the other index.
-            print(f"Found {n} total galaxies in catalog for cluster {c['id']}")
+            if self.use_variant_pairs:
+                print(f"Found {n} total galaxies in catalog for cluster {c['id']}, {pair_selections[:, 0].sum()} in the baseline sample")
+            else:
+                print(f"Found {n} total galaxies in catalog for cluster {c['id']}")
             catalog_group["cluster_id"][i] = c["id"]
             catalog_group["cluster_theta_max_arcmin"][i] = np.degrees(cluster_theta_max[i]) * 60
             catalog_group["cluster_sample_start"][i] = start
@@ -211,6 +267,9 @@ class CLClusterSourceSelect(PipelineStage):
             index_group["source_index"][start:start + n] = indices
             index_group["cluster_id"][start:start + n] = catalog_group["cluster_id"][i]
             index_group["distance_arcmin"][start:start + n] = np.degrees(distances) * 60
+            if self.use_variant_pairs:
+                for k, name in enumerate(PAIR_SELECTIONS):
+                    index_group[name][start:start + n] = pair_selections[:, k]
 
             start += n
         if self.rank == 0:
@@ -260,7 +319,7 @@ class CLClusterSourceSelect(PipelineStage):
         return nearby_galaxies, nearby_galaxy_distances
 
 
-    def collect(self, indices, distances):
+    def collect(self, indices, distances, pair_selections=None):
         # total number of background objects for this cluster, over all the processes
 
         counts = np.array(self.comm.allgather(indices.size))
@@ -270,7 +329,9 @@ class CLClusterSourceSelect(PipelineStage):
         if total == 0:
             indices = np.zeros(0, dtype=int)
             distances = np.zeros(0)
-            return indices, distances
+            if pair_selections is not None:
+                pair_selections = np.zeros((0, pair_selections.shape[1]), dtype=bool)
+            return indices, distances, pair_selections
 
         # This collects together all the results from different processes for this cluster
         if self.rank == 0:
@@ -284,7 +345,18 @@ class CLClusterSourceSelect(PipelineStage):
             self.comm.Gatherv(sendbuf=distances, recvbuf=(None, counts))
             self.comm.Gatherv(sendbuf=indices, recvbuf=(None, counts))
 
-        return indices, distances
+        # The pair selections (AnaCal), sent as flat uint8 arrays, nsel values per pair
+        if pair_selections is not None:
+            nsel = pair_selections.shape[1]
+            flat = np.ascontiguousarray(pair_selections, dtype=np.uint8).ravel()
+            if self.rank == 0:
+                all_flat = np.empty(total * nsel, dtype=np.uint8)
+                self.comm.Gatherv(sendbuf=flat, recvbuf=(all_flat, counts * nsel))
+                pair_selections = all_flat.reshape(total, nsel).astype(bool)
+            else:
+                self.comm.Gatherv(sendbuf=flat, recvbuf=(None, counts * nsel))
+
+        return indices, distances, pair_selections
 
 
     def compute_theta_max(self, z):
@@ -318,23 +390,43 @@ class CLClusterSourceSelect(PipelineStage):
         with self.open_input("cluster_catalog") as f:
             g = f["clusters/"]
             cl_list = self.load_cluster_list(group=g)
-            
+
         return cl_list
-    
-    
+
+
     def load_cluster_list(self, group=None):
         from astropy.table import Table
         ra = group["ra"][:]
         dec = group["dec"][:]
         redshift = group["redshift"][:]
         rich = group["richness"][:]
-        ids = group["cluster_id"][:]        
-        
+        ids = group["cluster_id"][:]
+
         return Table({"ra": ra, "dec": dec, "redshift": redshift, "richness": rich, "id": ids})
-          
 
-
-
+    def variant_pair_selection(self, data, gal_index, cluster_z, delta_z, require_tomo_bin):
+        """
+        Selections of the pairs of a cluster with the sources gal_index, in the order of
+        PAIR_SELECTIONS: for the baseline and each shear variant, whether the source passes
+        the cuts of shear_selection for that variant and is behind the cluster for that
+        variant of its redshift ("redshift_1p", ...; the baseline redshift where there is no
+        variant, e.g. the true redshift). The baseline one is also in a tomographic bin of
+        shear_tomography_catalog with require_tomo_bin, as the pairs of the other catalogs;
+        the bins of the variants are applied by CLClusterShearCalibrator.
+        Returns an (n, len(PAIR_SELECTIONS)) bool array.
+        """
+        zpass = self.select_on_redshift(data, gal_index, cluster_z, delta_z)
+        baseline = data["selection"][gal_index] & zpass
+        if require_tomo_bin:
+            baseline = baseline & (data["bin"][gal_index] >= 0)
+        columns = [baseline]
+        for suf in SHEAR_VARIANT_SUFFIXES:
+            if f"redshift{suf}" in data:
+                zpass_variant = data[f"redshift{suf}"][gal_index] > cluster_z + delta_z
+            else:
+                zpass_variant = zpass
+            columns.append(data[f"selection{suf}"][gal_index] & zpass_variant)
+        return np.column_stack(columns)
 
     def select_on_redshift(self, data, gal_index, cluster_z, delta_z):
         """Selects which galaxies pass the redshift selection and return info used
@@ -355,7 +447,7 @@ class CLClusterSourceSelect(PipelineStage):
             pdf_frac = pdf[:, pdf_z > cluster_z + delta_z].sum(axis=1) / pdf.sum(axis=1)
             z_good = pdf_frac > self.config["redshift_cut_criterion_pdf_fraction"]
 
-        elif redshift_cut_criterion in ["ztrue", "zmode", "zmean", "zmedian"]:
+        elif redshift_cut_criterion in ["ztrue", "zmode", "zmean", "zmedian", "mean_z"]:
 
             zgal = data["redshift"][gal_index]
             z_good = zgal > cluster_z + delta_z

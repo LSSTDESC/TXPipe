@@ -80,7 +80,7 @@ CLClusterSourceSelect:
     use_radius: true
     max_radius: 5.0                 # Mpc
     delta_z: 0.2
-    redshift_cut_criterion: zmode
+    redshift_cut_criterion: mean_z  # FlexZBoost zmode of the AnaCal catalog, with its sheared variants (mean_z_1p, ...)
     redshift_cut_criterion_pdf_fraction: 0.9
     use_true_shear: false
 
@@ -99,7 +99,7 @@ CLClusterEnsembleProfiles:
     nbins: 4
     bin_units: mpc
     shear_calibration: cluster      # the response of each stack (and radial bin)
-    redshift_weight_criterion: zmode
+    redshift_weight_criterion: mean_z  # the same FlexZBoost redshifts for Sigma_crit
     coordinate_system: euclidean    # as in Kabelo's DP2 config
     use_true_shear: false
     delta_sigma: true

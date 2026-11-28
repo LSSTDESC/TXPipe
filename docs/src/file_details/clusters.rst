@@ -34,6 +34,8 @@ The `catalog` group is a list of clusters, matching the order in the cluster cat
 
 The `index` group is a list of galaxies around clusters, sorted by cluster and, for each cluster, by their row in the shear catalog.
 
+For AnaCal catalogs, the pairs are made with all the galaxies that are in the selection of the baseline or of any sheared variant, so that `CLClusterShearCalibrator` also has the galaxies that enter a sheared selection. Each pair has the selection of each variant, `selection`, `selection_1p`, `selection_1m`, `selection_2p`, `selection_2m`: whether the galaxy passes the cuts of `shear_selection` on that variant and is behind the cluster for that variant of its redshift. They are per pair because the redshift cut depends on the cluster. With `require_tomo_bin`, the baseline `selection` also requires the galaxy to be in a tomographic bin of `shear_tomography_catalog`, as the pairs of the other catalogs; `CLClusterEnsembleProfiles` uses the pairs with `selection`, the baseline sample, and `CLClusterShearCalibrator` combines the selection of each variant with the tomographic bin of that variant from `shear_bin_assignments`. For AnaCal catalogs `redshift_cut_criterion` must be `mean_z`, whose sheared variants (`mean_z_1p`, ...) are in the shear catalog, or `ztrue` for simulations, which does not change with shear. The `index` group has the attribute `use_variant_pairs`.
+
 =======  ========================  ==========  =========
 Group    Name                      Kind        Meaning
 =======  ========================  ==========  =========
@@ -45,6 +47,7 @@ index    cluster_index             1D int64    The row in the `catalog` group wh
 index    cluster_id                1D int64    The ID number of that cluster.
 index    source_index              1D int64    The row of this galaxy in the original shear catalog.
 index    distance_arcmin           1D float64  The distance from the cluster center to this galaxy in arcminutes.
+index    selection                 1D bool     AnaCal: the selection of the pair (baseline: also in a bin); also selection_1p, _1m, _2p, _2m.
 =======  ========================  ==========  =========
 
 
