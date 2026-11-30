@@ -1,6 +1,6 @@
 import numpy as np
 
-def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo_bin=False, version=None):
+def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo_bin=False, version=None, same_row_versions=()):
     """
     Iterate through the shear catalog, loading the locations
     of them and whether they are assigned to any tomographic bin.
@@ -29,6 +29,10 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
     from the shear catalog, with its own selection, its own bin (from shear_bin_assignments,
     -1 if it is in none) and its own catalog_redshift column. The photo-z of
     source_photoz_pdfs and the true redshift are those of the rows of the main catalog.
+
+    same_row_versions are sheared versions that are columns of the same rows (AnaCal),
+    read in the same pass: their selection, bin and catalog_redshift column are named
+    with the suffix _<version name>, e.g. selection_1p, bin_1p and redshift_1p.
     """
     rows = stage.config["chunk_rows"]
     use_true_shear = stage.config["use_true_shear"]
@@ -106,18 +110,29 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
         col = f"{prefix}{stage.config['catalog_redshift_column']}{suffix}"
         shear_cols.append(col)
         rename[col] = "redshift"
+        for v in same_row_versions:
+            col = f"{v['prefix']}{stage.config['catalog_redshift_column']}{v['suffix']}"
+            shear_cols.append(col)
+            rename[col] = f"redshift_{v['name']}"
     else:
         raise ValueError(f"redshift_type={redshift_type} not valid!")
 
     if read_tomo_bin or redshift_type == "tomo_bins":
         z_info += tomo_bin_info
         rename.update(tomo_bin_rename)
+        for v in same_row_versions:
+            z_info[-1].append(v["bin"])
+            rename[v["bin"]] = f"bin_{v['name']}"
 
     # The selection file has the groups of the shear catalog,
     # e.g. ns/selection for metadetect, and the suffixes of its versions, e.g. selection_1p
     if read_selection:
         z_info += ["shear_selection", "shear", [f"{prefix}selection{suffix}"]]
         rename[f"{prefix}selection{suffix}"] = "selection"
+        for v in same_row_versions:
+            col = f"{v['prefix']}selection{v['suffix']}"
+            z_info[-1].append(col)
+            rename[col] = f"selection_{v['name']}"
 
 
     # Loop through all these input files simultaneously.
