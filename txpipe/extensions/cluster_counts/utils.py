@@ -1,11 +1,6 @@
 import numpy as np
 
-# The sheared variants of an AnaCal catalog: columns with these suffixes
-SHEAR_VARIANT_SUFFIXES = ("_1p", "_1m", "_2p", "_2m")
-
-
-def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo_bin=False,
-                           read_shear_variants=False):
+def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo_bin=False):
     """
     Iterate through the shear catalog, loading the locations
     of them and whether they are assigned to any tomographic bin.
@@ -15,15 +10,14 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
     The options of redshift_type require the existence of:
     * redshift_type == "tomo_bins":
         stage.open_input("shear_tomography_catalog")
-    * redshift_type in ("ztrue", "mean_z"):
+    * redshift_type == "ztrue":
         stage.open_input("shear_catalog", wrapper=True)
     * redshift_type in ("zmode", "zmean", "zmedian", "pdf"):
         stage.open_input("source_photoz_pdfs")
     For the other options the source_photoz_pdfs input is not read and can be "none".
 
     With read_selection, each chunk also has "selection" (whether the object passes
-    the cuts in shear_selection), with read_shear_variants it has "selection_1p", ...
-    and "redshift_1p"), and with read_tomo_bin it has "bin" (its bin in
+    the cuts in shear_selection), and with read_tomo_bin it has "bin" (its bin in
     shear_tomography_catalog, -1 if it is in none).
     """
     rows = stage.config["chunk_rows"]
@@ -34,6 +28,7 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
         shear_group = "shear"
         shear_cols, rename = f.get_primary_catalog_names(true_shear=use_true_shear)
         prefix = f.get_primary_catalog_prefix()
+
 
     ##########################
     # redshift cols management
@@ -73,14 +68,6 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
             shear_cols.append(col)
             rename[col] = "redshift"
 
-    elif redshift_type == "mean_z":
-        shear_cols.append("mean_z")
-        rename["mean_z"] = "redshift"
-        if read_shear_variants:
-            for suf in SHEAR_VARIANT_SUFFIXES:
-                shear_cols.append(f"mean_z{suf}")
-                rename[f"mean_z{suf}"] = f"redshift{suf}"
-
     # for PDF
     elif redshift_type == "pdf":
         z_info += ["source_photoz_pdfs", "data", ["yvals"]]
@@ -104,10 +91,9 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
     # The selection file has the groups of the shear catalog,
     # e.g. ns/selection for metadetect
     if read_selection:
-        suffixes = ("",) + (SHEAR_VARIANT_SUFFIXES if read_shear_variants else ())
-        z_info += ["shear_selection", "shear", [f"{prefix}selection{suf}" for suf in suffixes]]
-        for suf in suffixes:
-            rename[f"{prefix}selection{suf}"] = f"selection{suf}"
+        z_info += ["shear_selection", "shear", [f"{prefix}selection"]]
+        rename[f"{prefix}selection"] = "selection"
+
 
     # Loop through all these input files simultaneously.
     for s, e, data in stage.combined_iterators(

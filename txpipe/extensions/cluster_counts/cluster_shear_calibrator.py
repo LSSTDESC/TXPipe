@@ -2,7 +2,6 @@ import numpy as np
 from ...base_stage import PipelineStage
 from ...data_types import ShearCatalog, HDFFile, FiducialCosmology, BinAssignments, CatalogSelection
 from ...utils import read_shear_catalog_type
-from .sources_select import PAIR_SELECTIONS
 import yaml
 import warnings
 
@@ -81,17 +80,13 @@ class CLClusterShearCalibrator(PipelineStage):
             # Only the sources that enter the profile are used
             if len(sources) > 0:
                 sources = sources[sources["radial_bin"] >= 0]
-            # With variant pairs (AnaCal), the pairs also have the sources of the sheared
-            # selections only; the sources of the profile are those of the baseline
-            in_baseline = self.baseline_mask(sources)
-            if not in_baseline.any():
+            if len(sources) == 0:
                 print(f"{bin_name}: {len(clusters)} clusters, no sources in [r_min, r_max]")
                 self.stacks_without_sources.append(bin_name)
                 stacks.append((bin_name, clusters, sources, None, None))
                 continue
-            counts = np.bincount(sources["radial_bin"][in_baseline], minlength=self.config["nbins"])
-            extra = f" ({len(sources)} pairs with those of the sheared selections)" if "selection" in sources.colnames else ""
-            print(f"{bin_name}: {len(clusters)} clusters, {in_baseline.sum()} sources{extra}, per radial bin {counts}")
+            counts = np.bincount(sources["radial_bin"], minlength=self.config["nbins"])
+            print(f"{bin_name}: {len(clusters)} clusters, {len(sources)} sources, per radial bin {counts}")
 
             calibrators, errors = self.compute_calibrators(sources, clusters["cluster_id"])
             for k, (calibrator, err) in enumerate(zip(calibrators, errors)):
@@ -114,9 +109,7 @@ class CLClusterShearCalibrator(PipelineStage):
         - clusters: one row per cluster of the bin
         - sources: one row per cluster-source pair, with the cluster_id, the distance in
           bin_units and radial_bin (-1 outside [r_min, r_max]).
-          source_index points to the row of the shear catalog. With the pairs of an AnaCal
-          catalog, it also has the selection of each pair for each variant (selection,
-          selection_1p, ...; the baseline one also in a tomographic bin).
+          source_index points to the row of the shear catalog.
 
         variant: None for the pairs of the main (ns) catalog, in the catalog and index groups,
         or a metadetect variant (1p, 1m, ...) for the pairs found in the catalog of that
@@ -141,12 +134,6 @@ class CLClusterShearCalibrator(PipelineStage):
             starts = f[f"catalog{suffix}/cluster_sample_start"][:]
             counts = f[f"catalog{suffix}/cluster_sample_count"][:]
             index = f[f"index{suffix}"]
-            # the selections of each pair for each variant (AnaCal)
-            if bool(index.attrs.get("use_variant_pairs", False)):
-                missing = [col for col in PAIR_SELECTIONS if col not in index]
-                if missing:
-                    raise ValueError(f"cluster_shear_selection has use_variant_pairs but no {missing}")
-                cols = cols + PAIR_SELECTIONS
 
             for cl in clusters:
                 j = row[int(cl["cluster_id"])]
@@ -175,14 +162,6 @@ class CLClusterShearCalibrator(PipelineStage):
 
         return clusters, sources
 
-    @staticmethod
-    def baseline_mask(sources):
-        """The pairs whose source is in the baseline sample, the sample of the
-        profile: with the pairs of an AnaCal catalog, those with the baseline
-        selection; otherwise all of them."""
-        if "selection" in sources.colnames:
-            return np.asarray(sources["selection"], dtype=bool)
-        return np.ones(len(sources), dtype=bool)
 
     def compute_calibrators(self, sources, cluster_ids):
         """
@@ -198,11 +177,9 @@ class CLClusterShearCalibrator(PipelineStage):
 
         calibrators = []
         errors = []
-        in_baseline = self.baseline_mask(sources)
         for k in radial_bins:
             sel = np.ones(len(sources), dtype=bool) if k is None else np.asarray(sources["radial_bin"] == k)
-            # no response where no source of the baseline sample is left
-            if not (sel & in_baseline).any():
+            if not sel.any():
                 calibrators.append(None)
                 errors.append(None)
                 continue
@@ -312,18 +289,12 @@ class CLClusterShearCalibrator(PipelineStage):
                     "de1_dg1", "de2_dg2", "weight_dg1", "weight_dg2"]
             with self.open_input("shear_catalog") as f:
                 data.update({col: read_rows(f[f"shear/{col}"]) for col in cols})
-            # the tomographic bin of each variant, applied by the selector (select_any_bin)
             with self.open_input("shear_bin_assignments") as f:
                 for suf in ["", "_1p", "_1m", "_2p", "_2m"]:
                     data[f"bin{suf}"] = read_rows(f[f"bin{suf}"])
-            # The selection of each variant is that of the pair from CLClusterSourceSelect:
-            # the cuts of shear_selection on that variant and behind the cluster for that
-            # variant of the redshift. The pairs have all the sources of any variant.
-            if not set(PAIR_SELECTIONS) <= set(sources.colnames):
-                raise ValueError("cluster_shear_selection has no selections of the sheared variants "
-                                 "for each pair: run CLClusterSourceSelect again")
-            for suf in ["", "_1p", "_1m", "_2p", "_2m"]:
-                data[f"selection{suf}"] = np.asarray(sources[f"selection{suf}"], dtype=bool)
+            with self.open_input("shear_selection") as f:
+                for suf in ["", "_1p", "_1m", "_2p", "_2m"]:
+                    data[f"selection{suf}"] = read_rows(f[f"shear/selection{suf}"])
             # All the columns are rows of the same pairs
             cluster_id = np.asarray(sources["cluster_id"])
             row_clusters = {key: cluster_id for key in data}
@@ -419,10 +390,8 @@ class CLClusterShearCalibrator(PipelineStage):
             g = calibration.create_group(bin_name)
             g.create_dataset("cluster_id", data=np.asarray(clusters["cluster_id"]))
             g.attrs["n_clusters"] = len(clusters)
-            # the sources of the profile: those of the baseline sample
-            in_baseline = self.baseline_mask(sources)
-            g.attrs["n_sources"] = int(in_baseline.sum())
-            radial_bins = sources["radial_bin"][in_baseline] if len(sources) > 0 else np.zeros(0, dtype=int)
+            g.attrs["n_sources"] = len(sources)
+            radial_bins = sources["radial_bin"] if len(sources) > 0 else np.zeros(0, dtype=int)
             g.attrs["n_sources_per_radial_bin"] = np.bincount(radial_bins, minlength=len(self.distance_bins) - 1)
             g.attrs.update(clusters.meta)
             if calibrators is None:
