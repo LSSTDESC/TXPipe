@@ -1,7 +1,8 @@
 import numpy as np
 from ...base_stage import PipelineStage
-from ...data_types import ShearCatalog, HDFFile, FiducialCosmology
+from ...data_types import ShearCatalog, HDFFile, FiducialCosmology, PhotozPDFFile
 from ...utils import read_shear_catalog_type
+from .utils import compute_sigma_crit
 import warnings
 
 
@@ -18,7 +19,13 @@ class CLClusterShearCalibrator(PipelineStage):
     as in Zhou et al. 2026, arXiv:2606.21141, Eq. 23, where the response changes with radius
     because of the magnification of the sources).
 
-    The response is the plain mean over the pairs (uniform weights). The pairs of each
+    The response is the mean over the pairs with uniform weights or, with delta_sigma, with
+    the Sigma_crit^-2 weights of the DeltaSigma profiles of CLClusterEnsembleProfiles (same
+    redshift_weight_criterion and catalog_redshift_column, best given in the global section
+    of the config). The sheared AnaCal versions use their own catalog_redshift column (e.g.
+    mean_z_1p), so that the response of the weights is included; the other redshifts are those
+    of the main catalog. source_photoz_pdfs can be "none" if the weights do not use photo-z.
+    The pairs of each
     sheared version come from CLClusterSourceSelect with variant_pairs, which applies the
     cuts and tomographic bin of each version. Without them, every version uses the pairs
     of the main catalog, and the response of the selection cuts is not included.
@@ -31,6 +38,7 @@ class CLClusterShearCalibrator(PipelineStage):
         ("cluster_shear_selection", HDFFile),
         ("fiducial_cosmology", FiducialCosmology),
         ("shear_catalog", ShearCatalog),
+        ("source_photoz_pdfs", PhotozPDFFile),
     ]
 
     outputs = [
@@ -47,6 +55,9 @@ class CLClusterShearCalibrator(PipelineStage):
         "n_bootstrap": 100, # resamplings of the clusters for the error of R, 0 for none
         "bootstrap_seed": 42,
         "delta_gamma": float, # the shear step of the sheared versions, as in TXComputeShearCalibration*
+        "delta_sigma": False, # weight the response with Sigma_crit^-2, as the DeltaSigma profiles, or uniform weights if false
+        "redshift_weight_criterion": "zmode",  # redshift of the Sigma_crit weights: pdf / zmode / zmean / zmedian / ztrue / catalog_redshift
+        "catalog_redshift_column": "mean_z",  # redshift column of the shear catalog, for the catalog_redshift criterion
     }
 
     def run(self):
@@ -72,6 +83,8 @@ class CLClusterShearCalibrator(PipelineStage):
         if not self.has_variant_pairs:
             warnings.warn("cluster_shear_selection has no pairs of the sheared versions (variant_pairs of CLClusterSourceSelect): "
                           "every version uses the pairs of the main catalog, so the response of the selection cuts is not included")
+        if self.config["delta_sigma"]:
+            self.check_sigma_crit_weights()
         with self.open_input("cluster_catalog_tomography") as f:
             bin_names = list(f["cluster_bin"].keys())
 
@@ -79,6 +92,8 @@ class CLClusterShearCalibrator(PipelineStage):
         self.stacks_without_sources = []
         for bin_name in bin_names:
             clusters, sources = self.load_cluster_bin_sources(bin_name)
+            # for the Sigma_crit weights of the pairs
+            self.cluster_redshift = dict(zip(clusters["cluster_id"].tolist(), clusters["redshift"].tolist()))
             # Only the sources that enter the profile are used
             if len(sources) > 0:
                 sources = sources[sources["radial_bin"] >= 0]
@@ -254,6 +269,8 @@ class CLClusterShearCalibrator(PipelineStage):
 
         data = {}
         row_clusters = {}
+        # AnaCalCalculator uses uniform weights without a weight column
+        weight_col = None
         if self.catalog_type in ["metadetect", "scalar_metadetect"]:
             if self.catalog_type == "metadetect":
                 variants = META_VARIANTS
@@ -269,8 +286,8 @@ class CLClusterShearCalibrator(PipelineStage):
                     source_index, cluster_id = self.variant_source_index(sources, v, f, radial_bin)
                     for col in ["g1", "g2"]:
                         data[f"{v}/{col}"] = self.read_source_rows(f[f"shear/{v}/{col}"], source_index)
-                    # uniform weights, as AnaCal: the catalog weights are not used in the profile
-                    data[f"{v}/weight"] = np.ones(len(source_index))
+                    # the weights of the profile (uniform, or Sigma_crit^-2 for DeltaSigma), not the catalog weights
+                    data[f"{v}/weight"] = self.read_sigma_crit_weights(cluster_id, source_index)
                     data[f"{v}/selection"] = np.ones(len(source_index), dtype=bool)
                     for col in ["g1", "g2", "weight", "selection"]:
                         row_clusters[f"{v}/{col}"] = cluster_id
@@ -304,6 +321,14 @@ class CLClusterShearCalibrator(PipelineStage):
                     data[f"selection{suf}"] = np.ones(source_index.size, dtype=bool)
             with self.open_input("shear_catalog") as f:
                 data.update({col: self.read_source_rows(f[f"shear/{col}"], source_index) for col in cols})
+            # The weights of the profile for DeltaSigma. A sheared version with its own redshift
+            # column has its own weights (sigma_crit_weight_1p ...), read by AnaCalCalculator
+            if self.config["delta_sigma"]:
+                weight_col = "sigma_crit_weight"
+                data[weight_col] = self.read_sigma_crit_weights(cluster_id, source_index)
+                if self.config["redshift_weight_criterion"] == "catalog_redshift":
+                    for suf in suffixes[1:]:
+                        data[f"{weight_col}{suf}"] = self.read_sigma_crit_weights(cluster_id, source_index, suf)
             # All the columns are rows of the same pairs
             row_clusters = {key: cluster_id for key in data}
             calculator_class = AnaCalCalculator
@@ -312,6 +337,8 @@ class CLClusterShearCalibrator(PipelineStage):
             raise ValueError(f"Cluster calibration not implemented for {self.catalog_type} catalogs")
 
         def make_calculator():
+            if calculator_class is AnaCalCalculator:
+                return calculator_class(select_pairs, delta_gamma, weight_col=weight_col)
             return calculator_class(select_pairs, delta_gamma)
 
         return data, row_clusters, make_calculator
@@ -351,16 +378,78 @@ class CLClusterShearCalibrator(PipelineStage):
         return sources["source_index"], np.asarray(sources["cluster_id"])
 
 
+    def check_sigma_crit_weights(self):
+        """
+        Check that the Sigma_crit weights of delta_sigma can be computed for every pair.
+        """
+        criterion = self.config["redshift_weight_criterion"]
+        if criterion not in ["pdf", "zmode", "zmean", "zmedian", "ztrue", "catalog_redshift"]:
+            raise ValueError(f"The Sigma_crit weights of delta_sigma need a redshift for each source, "
+                             f"not redshift_weight_criterion {criterion}")
+        if criterion in ["pdf", "zmode", "zmean", "zmedian"] and str(self.get_input("source_photoz_pdfs")).lower() == "none":
+            raise ValueError(f"redshift_weight_criterion {criterion} needs the source_photoz_pdfs input, which is none")
+        # The sheared metadetect catalogs are other objects than the rows of the main catalog
+        # and of the photo-z
+        if self.catalog_type in ["metadetect", "scalar_metadetect"] and self.has_variant_pairs:
+            raise ValueError("The Sigma_crit weights of delta_sigma are not implemented for the pairs of the sheared "
+                             "metadetect catalogs (variant_pairs of CLClusterSourceSelect), which have no redshift "
+                             "for each of their objects")
+        column = f" {self.config['catalog_redshift_column']}" if criterion == "catalog_redshift" else ""
+        print(f"The response is weighted with Sigma_crit^-2 from {criterion}{column}, as the DeltaSigma profiles")
+
+
+    def read_sigma_crit_weights(self, cluster_id, source_index, suffix=""):
+        """
+        Weights of the pairs (cluster_id[i], source_index[i]) in the response: those of the
+        profiles of CLClusterEnsembleProfiles, Sigma_crit^-2 from the redshift of the source
+        (redshift_weight_criterion) with delta_sigma, uniform otherwise.
+        suffix is that of a sheared AnaCal version (_1p ...), which with catalog_redshift has
+        its own redshift column (e.g. mean_z_1p). The other redshifts are those of the rows
+        of the main catalog.
+        """
+        import clmm
+        if not self.config["delta_sigma"]:
+            return np.ones(len(source_index))
+        criterion = self.config["redshift_weight_criterion"]
+
+        # the redshifts of the sources, as read by iterate_source_catalog
+        data = {}
+        if criterion in ["pdf", "zmode", "zmean", "zmedian"]:
+            with self.open_input("source_photoz_pdfs") as f:
+                if criterion == "pdf":
+                    data["pdf_z"] = np.squeeze(f["/meta/xvals"][0])
+                    data["pdf_pz"] = self.read_source_rows(f["data/yvals"], source_index)
+                else:
+                    data["redshift"] = self.read_source_rows(f[f"ancil/{criterion}"], source_index)
+        else:
+            with self.open_input("shear_catalog", wrapper=True) as f:
+                if criterion == "ztrue":
+                    col = f.get_true_redshift_column()
+                else:
+                    col = f"{f.get_primary_catalog_prefix()}{self.config['catalog_redshift_column']}{suffix}"
+            with self.open_input("shear_catalog") as f:
+                data["redshift"] = self.read_source_rows(f[f"shear/{col}"], source_index)
+
+        # Sigma_crit of the sources of each cluster
+        weights = np.empty(len(source_index))
+        clusters, inverse = np.unique(cluster_id, return_inverse=True)
+        order = np.argsort(np.ravel(inverse), kind="stable")
+        for cid, rows in zip(clusters, np.split(order, np.cumsum(np.bincount(np.ravel(inverse)))[:-1])):
+            sigma_c = compute_sigma_crit(self.clmm_cosmo, criterion, float(self.cluster_redshift[int(cid)]), data, rows)
+            weights[rows] = clmm.dataops.compute_galaxy_weights(sigma_c=sigma_c, is_deltasigma=True)
+        return weights
+
+
     def read_source_rows(self, dataset, source_index):
         """
-        Read the rows source_index (unsorted, with repeats) of an HDF5 dataset.
+        Read the rows source_index (unsorted, with repeats) of an HDF5 dataset (1D, or 2D for the p(z)).
         Only the chunks of chunk_rows rows that contain sources are read, so the
         memory does not depend on how spread the sources are in the catalog.
         """
         chunk_rows = self.config["chunk_rows"]
         # h5py reads faster as slices, so read each chunk with sources and pick
         idx, inverse = np.unique(source_index, return_inverse=True)
-        out = np.empty(idx.size, dtype=dataset.dtype)
+        out = np.empty((idx.size,) + dataset.shape[1:], dtype=dataset.dtype)
         chunks, first = np.unique(idx // chunk_rows, return_index=True)
         last = np.append(first[1:], idx.size)
         for c, i, j in zip(chunks, first, last):
@@ -388,6 +477,10 @@ class CLClusterShearCalibrator(PipelineStage):
         calibration.attrs["distance_bins"] = self.distance_bins
         calibration.attrs["bin_units"] = self.config["bin_units"].lower()
         calibration.attrs["n_bootstrap"] = self.config["n_bootstrap"]
+        # the weights, which CLClusterEnsembleProfiles compares with those of its profiles
+        calibration.attrs["delta_sigma"] = self.config["delta_sigma"]
+        calibration.attrs["redshift_weight_criterion"] = str(self.config["redshift_weight_criterion"])
+        calibration.attrs["catalog_redshift_column"] = self.config["catalog_redshift_column"]
         # the stacks without sources in the radial bins have no response
         calibration.attrs["stacks_without_sources"] = np.array(self.stacks_without_sources, dtype="S")
 
