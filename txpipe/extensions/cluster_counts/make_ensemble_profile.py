@@ -4,7 +4,7 @@ import numpy as np
 from ...base_stage import PipelineStage
 from .sources_select import CLClusterSourceSelect
 from ...data_types import ShearCatalog, HDFFile, PhotozPDFFile, FiducialCosmology, PickleFile
-from .utils import iterate_source_catalog
+from .utils import iterate_source_catalog, compute_sigma_crit
 from ...calibration.calibration_utils import MetaDetectCalibrator, ScalarMetaDetectCalibrator, AnaCalibrator
 from collections import defaultdict
 import yaml
@@ -265,32 +265,8 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         z_cluster = float(z_cluster)
         is_deltasigma = self.config["delta_sigma"]
         criterion = self.config["redshift_weight_criterion"]
-        sigma_c = None
-        # Depending on whether we are using the PDF or not, choose
-        # some keywords to give to compute_galaxy_weights
-        if criterion == "pdf":
-            # We need the z and PDF(z) arrays in this case
-            pdf_z = data["pdf_z"]
-            pdf_pz = data["pdf_pz"][index]
-            # suppress user warnings containing string "nSome source redshifts are lower than the cluster redshift"
-            if is_deltasigma:
-                with warnings.catch_warnings():
-                    warnings.filterwarnings("ignore")
-                    # CLMM fails for a single p(z), so in that case we give it twice
-                    sigma_c = clmm.theory.compute_critical_surface_density_eff(
-                        cosmo=clmm_cosmo,
-                        z_cluster=z_cluster,
-                        pzbins=pdf_z,
-                        pzpdf=np.repeat(pdf_pz, 2, axis=0) if len(pdf_pz) == 1 else pdf_pz,
-                        )[:len(pdf_pz)]
-        elif criterion in ["zmode", "ztrue", "zmean", "zmedian", "catalog_redshift"]:
-            if is_deltasigma:
-                z_source = data["redshift"][index]
-                sigma_c = clmm_cosmo.eval_sigma_crit(z_cluster, z_source)
-        elif criterion is None:
-            pass
-        else:
-            raise NotImplementedError(f"Not implemented {criterion} weighting")
+        # CLClusterShearCalibrator weights the response with the same sigma_crit
+        sigma_c = compute_sigma_crit(clmm_cosmo, criterion, z_cluster, data, index, is_deltasigma)
             
         g1 = data["g1"][index]
         g2 = data["g2"][index]

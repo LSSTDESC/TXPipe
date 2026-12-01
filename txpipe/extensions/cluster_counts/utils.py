@@ -159,3 +159,45 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
 
         # Give this chunk of data to the main run function
         yield s, e, data
+
+
+def compute_sigma_crit(clmm_cosmo, criterion, z_cluster, data, index, is_deltasigma=True):
+    """
+    Sigma_crit of the sources data[index] behind a cluster at z_cluster, for the
+    redshift_weight_criterion criterion: from their redshift (data["redshift"]) or,
+    for "pdf", from their p(z) (data["pdf_z"] and data["pdf_pz"]), as read by
+    iterate_source_catalog. None for the reduced shear (is_deltasigma False) or
+    criterion None.
+
+    CLClusterEnsembleProfiles weights the DeltaSigma profiles with it, and
+    CLClusterShearCalibrator weights the response of the same sources with it.
+    """
+    import clmm
+    import warnings
+    sigma_c = None
+    # Depending on whether we are using the PDF or not, choose
+    # some keywords to give to compute_galaxy_weights
+    if criterion == "pdf":
+        # We need the z and PDF(z) arrays in this case
+        pdf_z = data["pdf_z"]
+        pdf_pz = data["pdf_pz"][index]
+        # suppress user warnings containing string "nSome source redshifts are lower than the cluster redshift"
+        if is_deltasigma:
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore")
+                # CLMM fails for a single p(z), so in that case we give it twice
+                sigma_c = clmm.theory.compute_critical_surface_density_eff(
+                    cosmo=clmm_cosmo,
+                    z_cluster=z_cluster,
+                    pzbins=pdf_z,
+                    pzpdf=np.repeat(pdf_pz, 2, axis=0) if len(pdf_pz) == 1 else pdf_pz,
+                    )[:len(pdf_pz)]
+    elif criterion in ["zmode", "ztrue", "zmean", "zmedian", "catalog_redshift"]:
+        if is_deltasigma:
+            z_source = data["redshift"][index]
+            sigma_c = clmm_cosmo.eval_sigma_crit(z_cluster, z_source)
+    elif criterion is None:
+        pass
+    else:
+        raise NotImplementedError(f"Not implemented {criterion} weighting")
+    return sigma_c
