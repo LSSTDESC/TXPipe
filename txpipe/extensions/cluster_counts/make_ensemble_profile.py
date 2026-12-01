@@ -25,7 +25,10 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
     shears or catalogs without a response), and their quantities are saved in
     cluster_source_quantities. The response of the whole source sample is not used: the
     response of the sources behind clusters depends on their environment (McClintock et al.
-    2019, arXiv:1805.00039, Sec. 3.1.2). source_photoz_pdfs can be "none" if
+    2019, arXiv:1805.00039, Sec. 3.1.2). The DeltaSigma profiles weight the sources with
+    Sigma_crit^-2, so their response must have the same weights: give delta_sigma,
+    redshift_weight_criterion and catalog_redshift_column in the global section of the config,
+    for this stage and CLClusterShearCalibrator (a warning says when they differ). source_photoz_pdfs can be "none" if
     redshift_weight_criterion does not use photo-z, and cluster_shear_response can be "none"
     if shear_calibration is "none".
     """
@@ -137,6 +140,17 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
                         or not np.allclose(g.attrs["distance_bins"], self.distance_bins)):
                     raise ValueError(f"The radial bins of cluster_shear_response ({g.attrs['distance_bins']} {g.attrs['bin_units']}) "
                                      f"are not those of the profiles ({self.distance_bins} {self.config['bin_units']})")
+                # The response should be weighted as the profile: with Sigma_crit^-2 for DeltaSigma
+                def weights(delta_sigma, criterion, column):
+                    if not delta_sigma:
+                        return "uniform weights"
+                    return f"Sigma_crit^-2 weights from {criterion}" + (f" {column}" if criterion == "catalog_redshift" else "")
+                profile_weights = weights(self.config["delta_sigma"], self.config["redshift_weight_criterion"], self.config["catalog_redshift_column"])
+                response_weights = weights(bool(g.attrs.get("delta_sigma", False)), g.attrs.get("redshift_weight_criterion"), g.attrs.get("catalog_redshift_column"))
+                if response_weights != profile_weights:
+                    warnings.warn(f"cluster_shear_response is computed with {response_weights}, but the profiles use {profile_weights}: "
+                                  "set delta_sigma, redshift_weight_criterion and catalog_redshift_column in the global "
+                                  "section of the config, so that both stages use them")
                 stacks_without_sources = [name.decode() for name in g.attrs["stacks_without_sources"]]
                 for bin_key, cluster_list in clusters_in_bins.items():
                     if bin_key not in g or not np.array_equal(np.sort(g[bin_key]["cluster_id"][:]), np.sort(np.asarray(cluster_list["id"]))):
@@ -267,7 +281,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         criterion = self.config["redshift_weight_criterion"]
         # CLClusterShearCalibrator weights the response with the same sigma_crit
         sigma_c = compute_sigma_crit(clmm_cosmo, criterion, z_cluster, data, index, is_deltasigma)
-            
+
         g1 = data["g1"][index]
         g2 = data["g2"][index]
         # Calibrate the shears, with one calibrator per radial bin when radial_bin is given
