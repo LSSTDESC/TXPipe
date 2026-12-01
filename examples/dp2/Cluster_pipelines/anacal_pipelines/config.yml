@@ -5,6 +5,11 @@ global:
     chunk_rows: 1000000
     nside: 2048
     sparse: true
+    # DeltaSigma profiles and the Sigma_crit^-2 weights of their response, the same for
+    # CLClusterShearCalibrator and CLClusterEnsembleProfiles
+    delta_sigma: true
+    redshift_weight_criterion: catalog_redshift
+    catalog_redshift_column: mean_z
 
 TXIngestHealsparseMask: {}
 
@@ -67,8 +72,5 @@ CLClusterEnsembleProfiles:
     nbins: 4
     bin_units: mpc
     shear_calibration: cluster_stack      # the response of each stack (and radial bin)
-    redshift_weight_criterion: catalog_redshift
-    catalog_redshift_column: mean_z
     coordinate_system: euclidean    # as in Kabelo's DP2 config
     use_true_shear: false
-    delta_sigma: true
