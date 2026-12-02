@@ -66,7 +66,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         "coordinate_system": "celestial",
         "use_true_shear": False,
         "delta_sigma": True, # If True then we compute delta-sigma, otherwise we compute gamma
-        "redshift_weight_criterion": "zmode",  # pdf / mean / true / catalog_redshift / None
+        "redshift_weight_criterion": "zmode",  # pdf / mean / true / catalog_redshift / none (no redshift, only without delta_sigma)
         "catalog_redshift_column": "mean_z",  # redshift column of the shear catalog, for the catalog_redshift criterion
         "chunk_rows": 100_000,  # rows to read at once from source cat
         "shear_calibration": "none", # cluster_stack (each stack, from CLClusterShearCalibrator) / none
@@ -87,6 +87,8 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         self.coordinate_system = self.config["coordinate_system"]
         print (self.coordinate_system) 
         self.profile_type = "delta_sigma" if self.config["delta_sigma"] else "reduced_shear"
+        if self.config["delta_sigma"] and self.config["redshift_weight_criterion"] in [None, "none"]:
+            raise ValueError("delta_sigma needs a redshift for the Sigma_crit of the sources: redshift_weight_criterion cannot be none")
 
         
         with self.open_input("fiducial_cosmology", wrapper=True) as f:

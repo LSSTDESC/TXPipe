@@ -72,7 +72,7 @@ def iterate_source_catalog(stage, redshift_type, read_selection=False, read_tomo
     if redshift_type in ("zmode", "zmean", "zmedian", "pdf") and stage.get_input("source_photoz_pdfs").lower() == "none":
         raise ValueError(f"redshift_type={redshift_type} needs the source_photoz_pdfs input, which is none")
 
-    if redshift_type is None:
+    if redshift_type in [None, "none"]:
         print("redshift_type is None, no reshift information is being read.")
     elif redshift_type == "tomo_bins":
         # The edges of the tomographic bins, (zmin, zmax) of each bin.
@@ -167,7 +167,7 @@ def compute_sigma_crit(clmm_cosmo, criterion, z_cluster, data, index, is_deltasi
     redshift_weight_criterion criterion: from their redshift (data["redshift"]) or,
     for "pdf", from their p(z) (data["pdf_z"] and data["pdf_pz"]), as read by
     iterate_source_catalog. None for the reduced shear (is_deltasigma False) or
-    criterion None.
+    criterion None or "none".
 
     CLClusterEnsembleProfiles weights the DeltaSigma profiles with it, and
     CLClusterShearCalibrator weights the response of the same sources with it.
@@ -196,7 +196,7 @@ def compute_sigma_crit(clmm_cosmo, criterion, z_cluster, data, index, is_deltasi
         if is_deltasigma:
             z_source = data["redshift"][index]
             sigma_c = clmm_cosmo.eval_sigma_crit(z_cluster, z_source)
-    elif criterion is None:
+    elif criterion in [None, "none"]:
         pass
     else:
         raise NotImplementedError(f"Not implemented {criterion} weighting")
