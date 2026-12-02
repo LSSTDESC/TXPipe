@@ -1,0 +1,76 @@
+# Config of pipeline.yml. The shear stages follow examples/dp2/anacal_config.yml,
+# the cluster stages follow Kabelo's config-dp2-CL.yml.
+
+global:
+    chunk_rows: 1000000
+    nside: 2048
+    sparse: true
+    # DeltaSigma profiles and the Sigma_crit^-2 weights of their response, the same for
+    # CLClusterShearCalibrator and CLClusterEnsembleProfiles
+    delta_sigma: true
+    redshift_weight_criterion: catalog_redshift
+    catalog_redshift_column: mean_z
+
+TXIngestHealsparseMask: {}
+
+TXCutShearCatalog:
+    ra_col: ra
+    dec_col: dec
+
+TXAnacalSelection:
+    mask_threshold: 0.035            # as the DP2 v0 AnaCal run page
+    s2n_min: 10.0
+    T_min: 0.15
+    emax: 0.4
+    g_hi_cut: 30.0
+    r_hi_cut: 30.0
+    i_hi_cut: 24.0
+    z_hi_cut: 30.0
+    ri_cut: 1.5
+    iz_cut: 1.5
+    psf_g_cut: 0.035
+    r_flux_err_cut: 200.0
+    i_flux_err_cut: 400.0
+    z_flux_err_cut: 600.0
+    bands: [r, i, z]
+    chunk_rows: 100000
+
+TXSimpleRedshiftSourceTomography:
+    redshift_col: mean_z
+    source_zbin_edges: [0.1, 3.0]   # one source bin: the background cut is done per cluster
+    chunk_rows: 100000
+
+TXComputeShearCalibrationAnacal:
+    delta_gamma: 0.01
+    chunk_rows: 100000
+
+CLClusterBinningRedshiftRichness:
+    zedge: [0.2, 0.4, 0.6, 0.8]
+    richedge: [20., 35., 70., 100.]   # as cosmoDC2 redMaPPer, up to 100
+
+CLClusterSourceSelect:
+    use_radius: true
+    max_radius: 5.0                 # Mpc
+    delta_z: 0.2
+    redshift_cut_criterion: catalog_redshift   # mean_z, and mean_z_1p... for the sheared versions
+    catalog_redshift_column: mean_z
+    use_true_shear: false
+    variant_pairs: true             # the pairs of each sheared version, for the selection response
+
+CLClusterShearCalibrator:
+    r_min: 0.2                      # Mpc, the radial bins of Kabelo's DeltaSigma profiles
+    r_max: 4.5
+    nbins: 4
+    bin_units: mpc
+    radial_calibration: true
+    n_bootstrap: 100                # resamplings of the clusters for the R errors
+    delta_gamma: 0.01               # as in TXComputeShearCalibrationAnacal
+
+CLClusterEnsembleProfiles:
+    r_min: 0.2                      # the radial bins must be those of CLClusterShearCalibrator
+    r_max: 4.5
+    nbins: 4
+    bin_units: mpc
+    shear_calibration: cluster_stack      # the response of each stack (and radial bin)
+    coordinate_system: euclidean    # as in Kabelo's DP2 config
+    use_true_shear: false

@@ -253,6 +253,29 @@ def core_anacal(comm):
                                np.sum(data["weight_dg2"] * data["e2"])) / np.sum(data["weight"])
     assert np.allclose(stats.calibrator.R, R_shape_true + expected_R_weight)
 
+    # Case 4: per-object weights (weight_col) in the shape and detection responses
+    w = np.random.uniform(0.5, 2.0, size=N)
+    de = np.random.uniform(0.2, 0.6, size=N)
+    data = {**base_data, "de1_dg1": de, "de2_dg2": de,
+            "weight_dg1": np.full(N, R_weight_true), "weight_dg2": np.full(N, R_weight_true), "w": w}
+    cal = AnaCalCalculator(select_all_anacal, delta_gamma, weight_col="w")
+    cal.add_data(data)
+    stats = cal.collect(comm, allgather=True)
+    expected_R = np.sum(w * de) / np.sum(w) + 0.5 * R_weight_true * np.sum(w * (e1 + e2)) / np.sum(w)
+    assert np.allclose(stats.calibrator.R, expected_R)
+
+    # Case 5: weighted selection response, with the weights of each sheared sample (w_1p, ...)
+    selections = {f"selection{s}": np.random.uniform(size=N) < 0.7 for s in ["", "_1p", "_1m", "_2p", "_2m"]}
+    weights = {f"w{s}": np.random.uniform(0.5, 2.0, size=N) for s in ["", "_1p", "_1m", "_2p", "_2m"]}
+    data = {**base_data, **selections, **weights}
+    cal = AnaCalCalculator(lambda d: d["selection"], delta_gamma, weight_col="w")
+    cal.add_data(data)
+    stats = cal.collect(comm, allgather=True)
+    def mean(e, s):
+        return np.sum(weights[f"w{s}"] * e * selections[f"selection{s}"]) / np.sum(weights[f"w{s}"] * selections[f"selection{s}"])
+    expected_R = 0.5 * (mean(e1, "_1p") - mean(e1, "_1m") + mean(e2, "_2p") - mean(e2, "_2m")) / (2 * delta_gamma)
+    assert np.allclose(stats.calibrator.R, expected_R)
+
 def core_scalar_metadet(comm):
     delta_gamma = 0.02
 
