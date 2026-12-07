@@ -1017,7 +1017,7 @@ class AnaCalCalculator(CalibrationCalculator):
     See the CalibrationCalculator class for the use and contents of this class
     """
 
-    def __init__(self, selector, delta_gamma):
+    def __init__(self, selector, delta_gamma, weight_col=None):
         """
         Initialize the Calibrator using the funtion you will use to select
         objects. That function should take at least one argument,
@@ -1040,11 +1040,18 @@ class AnaCalCalculator(CalibrationCalculator):
         delta_gamma: float
             Half-difference in applied g between the ±1 variants
             (each variant is at ±delta_gamma from baseline).
+        weight_col: str or None
+            Column of the data with a weight per object for all the means (for
+            example the weights of the sources in a cluster profile). A sheared
+            sample uses the column of its variant if the data has it (e.g. the
+            column name + "_1p"), so that the response of the weights is included.
+            None, the default, for uniform weights.
         """
         from parallel_statistics import ParallelMean
         super().__init__(selector)
 
         self.delta_gamma = delta_gamma
+        self.weight_col = weight_col
         # e_meas ≡ wsel · e is the observable.  All accumulators
         # use uniform weight=1 and per-source values are pre-multiplied by wsel
         # where the chain-rule term needs it, so each collect() returns a
@@ -1111,6 +1118,10 @@ class AnaCalCalculator(CalibrationCalculator):
         de1_dg1 = data_00["de1_dg1"]
         de2_dg2 = data_00["de2_dg2"]
 
+        # Optional weights of the objects in all the means (None: uniform)
+        w00, w1p, w1m, w2p, w2m = [None if self.weight_col is None else d[self.weight_col][sel] for d, sel in
+                                   zip((data_00, data_1p, data_1m, data_2p, data_2m), (select, sel_1p, sel_1m, sel_2p, sel_2m))]
+
         # Baseline slices.
         w_sel = wsel[select]
         e1_sel = e1[select]              # already wsel · e_raw
@@ -1126,24 +1137,24 @@ class AnaCalCalculator(CalibrationCalculator):
         # ParallelMean returns ⟨wsel · X⟩ over the fed sample.
 
         # R_shape numerator: ⟨wsel · de_raw/dg⟩ over the baseline sample.
-        self.shape_response.add_data(0, w_sel * de1_dg1[select])
-        self.shape_response.add_data(1, w_sel * de2_dg2[select])
+        self.shape_response.add_data(0, w_sel * de1_dg1[select], w00)
+        self.shape_response.add_data(1, w_sel * de2_dg2[select], w00)
         # R_detect numerator: ⟨(dwsel/dg) · e_raw⟩ over the baseline sample.
-        self.detect_response.add_data(0, weight_dg1[select] * e1_raw[select])
-        self.detect_response.add_data(1, weight_dg2[select] * e2_raw[select])
+        self.detect_response.add_data(0, weight_dg1[select] * e1_raw[select], w00)
+        self.detect_response.add_data(1, weight_dg2[select] * e2_raw[select], w00)
         # R_sel numerator: ⟨wsel · e_raw⟩ over each ±γ variant sample —
         # equivalently ⟨e_meas⟩ since e1, e2 are already pre-multiplied.
         # (Spin-2 argument: N_1p, N_1m, N_2p, N_2m converge in the large-N
         # ensemble, so per-subset means telescope cleanly under the finite
         # difference; residual bias ~ (δN/N)·⟨e⟩, zero in ensemble.)
-        self.sel_response.add_data(0, e1[sel_1p])
-        self.sel_response.add_data(1, e1[sel_1m])
-        self.sel_response.add_data(2, e2[sel_2p])
-        self.sel_response.add_data(3, e2[sel_2m])
+        self.sel_response.add_data(0, e1[sel_1p], w1p)
+        self.sel_response.add_data(1, e1[sel_1m], w1m)
+        self.sel_response.add_data(2, e2[sel_2p], w2p)
+        self.sel_response.add_data(3, e2[sel_2m], w2m)
 
         # μ numerator: mean of e_meas (already pre-multiplied) over baseline.
-        self.shear_stats.add_data(0, e1_sel)
-        self.shear_stats.add_data(1, e2_sel)
+        self.shear_stats.add_data(0, e1_sel, w00)
+        self.shear_stats.add_data(1, e2_sel, w00)
 
         return select
 
