@@ -1,6 +1,6 @@
 import numpy as np
 import healsparse as hsp
-from ..utils import iter_valid_pixels, valid_pixel_sum
+from ..utils import iter_valid_pixels, valid_pixel_sum, mean_in_mask
 from ..data_types import MapsFile
 
 
@@ -71,3 +71,15 @@ def test_read_mask_thresh_and_bool(tmp_path):
     assert np.issubdtype(bool_mask.dtype, np.bool_)
     np.testing.assert_array_equal(np.sort(bool_mask.valid_pixels), expected_pix)
     assert np.all(bool_mask[expected_pix])
+
+
+def test_mean_in_mask():
+    m = make_frac_map(seed=1)
+    # mask covering a subset of the map's valid pixels, with its own values
+    all_pix = m.valid_pixels
+    mask_pix = all_pix[::3]
+    mask = hsp.HealSparseMap.make_empty_like(m)
+    mask.update_values_pix(mask_pix, np.linspace(0.1, 1.0, mask_pix.size))
+
+    np.testing.assert_allclose(mean_in_mask(m, mask), np.mean(m[mask_pix]))
+    np.testing.assert_allclose(mean_in_mask(mask, mask), np.mean(mask[mask_pix]))

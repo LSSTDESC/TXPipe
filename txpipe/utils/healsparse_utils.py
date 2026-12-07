@@ -51,3 +51,33 @@ def valid_pixel_sum(hsp_map):
     for _, values in iter_valid_pixels(hsp_map):
         total += np.sum(values, dtype=np.float64)
     return total
+
+
+def mean_in_mask(hsp_map, mask):
+    """
+    Compute the mean of a healsparse map over the valid pixels of a mask,
+    iterating over the mask's coverage pixels to limit memory use.
+
+    Pixels that are valid in the mask but not in hsp_map contribute the
+    map's sentinel value.
+
+    Parameters
+    ----------
+    hsp_map : healsparse.HealSparseMap
+        The map whose values are averaged.
+    mask : healsparse.HealSparseMap
+        The map whose valid pixels define where to average.
+
+    Returns
+    -------
+    mean : float
+        Mean of hsp_map over the valid pixels of mask
+    """
+    total = 0.0
+    count = 0
+    for pixels in mask.iter_valid_pixels_by_covpix():
+        if pixels.size == 0:
+            continue
+        total += np.sum(hsp_map[pixels], dtype=np.float64)
+        count += pixels.size
+    return total / count
