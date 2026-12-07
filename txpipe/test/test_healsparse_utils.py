@@ -1,5 +1,6 @@
 import numpy as np
 import healsparse as hsp
+import healpy as hp
 from ..utils import iter_valid_pixels, valid_pixel_sum, mean_in_mask
 from ..data_types import MapsFile
 
@@ -83,3 +84,18 @@ def test_mean_in_mask():
 
     np.testing.assert_allclose(mean_in_mask(m, mask), np.mean(m[mask_pix]))
     np.testing.assert_allclose(mean_in_mask(mask, mask), np.mean(mask[mask_pix]))
+
+    # pixels in the mask but not in the map are UNSEEN for a float map,
+    # and should not be counted
+    extra_pix = np.setdiff1d(np.arange(1000), all_pix)[:50]
+    mask.update_values_pix(extra_pix, np.ones(extra_pix.size))
+    assert np.all(m[extra_pix] == hp.UNSEEN)
+    np.testing.assert_allclose(mean_in_mask(m, mask), np.mean(m[mask_pix]))
+
+    # but for a map with sentinel 0, missing pixels count as zero
+    counts = hsp.HealSparseMap.make_empty(
+        m.nside_coverage, m.nside_sparse, np.float64, sentinel=0.0
+    )
+    counts.update_values_pix(mask_pix, np.full(mask_pix.size, 2.0))
+    expected = 2.0 * mask_pix.size / (mask_pix.size + extra_pix.size)
+    np.testing.assert_allclose(mean_in_mask(counts, mask), expected)

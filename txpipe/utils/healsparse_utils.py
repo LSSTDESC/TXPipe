@@ -58,8 +58,9 @@ def mean_in_mask(hsp_map, mask):
     Compute the mean of a healsparse map over the valid pixels of a mask,
     iterating over the mask's coverage pixels to limit memory use.
 
-    Pixels that are valid in the mask but not in hsp_map contribute the
-    map's sentinel value.
+    Pixels where hsp_map is healpy.UNSEEN are not counted. Other
+    pixels that are valid in the mask but not in hsp_map contribute the
+    map's sentinel value (e.g. 0 for count maps).
 
     Parameters
     ----------
@@ -73,11 +74,15 @@ def mean_in_mask(hsp_map, mask):
     mean : float
         Mean of hsp_map over the valid pixels of mask
     """
+    import healpy
+
     total = 0.0
     count = 0
     for pixels in mask.iter_valid_pixels_by_covpix():
         if pixels.size == 0:
             continue
-        total += np.sum(hsp_map[pixels], dtype=np.float64)
-        count += pixels.size
+        values = hsp_map[pixels]
+        values = values[values != healpy.UNSEEN]
+        total += np.sum(values, dtype=np.float64)
+        count += values.size
     return total / count
