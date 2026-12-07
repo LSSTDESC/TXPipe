@@ -10,7 +10,6 @@ from collections import defaultdict
 import yaml
 import ceci
 import pickle
-import warnings
 
 class CLClusterEnsembleProfiles(CLClusterSourceSelect):
     """Compute stacked radial shear profiles of ensembles of clusters.
@@ -28,7 +27,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
     2019, arXiv:1805.00039, Sec. 3.1.2). The DeltaSigma profiles weight the sources with
     Sigma_crit^-2, so their response must have the same weights: give delta_sigma,
     redshift_weight_criterion and catalog_redshift_column in the global section of the config,
-    for this stage and CLClusterShearCalibrator (a warning says when they differ). source_photoz_pdfs can be "none" if
+    for this stage and CLClusterShearCalibrator (the stage stops with an error when they differ). source_photoz_pdfs can be "none" if
     redshift_weight_criterion does not use photo-z, and cluster_shear_response can be "none"
     if shear_calibration is "none".
     """
@@ -65,7 +64,7 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
         #"coordinate_system" : 'euclidean' #Must be either 'celestial' or 'euclidean'
         "coordinate_system": "celestial",
         "use_true_shear": False,
-        "delta_sigma": True, # If True then we compute delta-sigma, otherwise we compute gamma
+        "delta_sigma": False, # If True then we compute delta-sigma, otherwise we compute gamma (as CLClusterShearCalibrator)
         "redshift_weight_criterion": "zmode",  # pdf / mean / true / catalog_redshift / none (no redshift, only without delta_sigma)
         "catalog_redshift_column": "mean_z",  # redshift column of the shear catalog, for the catalog_redshift criterion
         "chunk_rows": 100_000,  # rows to read at once from source cat
@@ -150,9 +149,9 @@ class CLClusterEnsembleProfiles(CLClusterSourceSelect):
                 profile_weights = weights(self.config["delta_sigma"], self.config["redshift_weight_criterion"], self.config["catalog_redshift_column"])
                 response_weights = weights(bool(g.attrs.get("delta_sigma", False)), g.attrs.get("redshift_weight_criterion"), g.attrs.get("catalog_redshift_column"))
                 if response_weights != profile_weights:
-                    warnings.warn(f"cluster_shear_response is computed with {response_weights}, but the profiles use {profile_weights}: "
-                                  "set delta_sigma, redshift_weight_criterion and catalog_redshift_column in the global "
-                                  "section of the config, so that both stages use them")
+                    raise ValueError(f"cluster_shear_response is computed with {response_weights}, but the profiles use {profile_weights}: "
+                                     "set delta_sigma, redshift_weight_criterion and catalog_redshift_column in the global "
+                                     "section of the config, so that both stages use them")
                 stacks_without_sources = [name.decode() for name in g.attrs["stacks_without_sources"]]
                 for bin_key, cluster_list in clusters_in_bins.items():
                     if bin_key not in g or not np.array_equal(np.sort(g[bin_key]["cluster_id"][:]), np.sort(np.asarray(cluster_list["id"]))):
