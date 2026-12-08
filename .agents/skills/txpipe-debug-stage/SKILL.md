@@ -98,6 +98,10 @@ python -c "import sacc,sys; s=sacc.Sacc.load(sys.argv[1]); print(len(s.mean), li
 Check for 0-byte files (`ls -la <output_dir>`), NaNs/all-zero arrays, empty tomographic bins, and
 counts that drop sharply between consecutive stages (e.g. selection -> binned catalog).
 
+An empty raw two-point file (e.g. `twopoint_data_real_raw.sacc`) is *not* a failure when the pipeline
+runs `TXSmokescreenBlinding` with `delete_unblinded: true`: that stage deliberately replaces the unblinded
+file with an empty one after writing the blinded `twopoint_data_real.sacc`, to enforce blinding.
+
 ## 4. Common failure classes
 
 Match the first error in the log:
@@ -149,10 +153,11 @@ and what the example pipelines set) skips any stage whose outputs *all* exist; `
 re-running with plain resume does nothing unless X's outputs are removed - and stages downstream of
 X would keep stale results.
 
-List the files to remove with the helper next to this skill (prints only, never deletes):
+List the files to remove with `bin/delete_downstream.py` (prints only, never deletes; ceci's own
+messages go to stderr, so stdout holds just the commands):
 
 ```bash
-python .agents/skills/txpipe-debug-stage/downstream_outputs.py <pipeline.yml> <STAGE> [--existing]
+python bin/delete_downstream.py <pipeline.yml> <STAGE> [--existing]
 ```
 
 It prints the stages at/downstream of `<STAGE>` and an `rm -f` line for each of their outputs. Show
@@ -168,11 +173,6 @@ Alternatives without deleting anything:
 - `ceci <pipeline.yml> from=<STAGE> resume=restart` - reruns `<STAGE>` and everything downstream
   (`from=`/`to=` trim the graph; outputs of trimmed upstream stages must already exist).
 - `resume=restart` for the whole pipeline - slow; use only as a final regression check.
-
-Do not use `bin/delete_downstream.py` with the current ceci (2.7): it fails with
-`AttributeError: module 'ceci.main' has no attribute 'prepare_for_pipeline'`, and its logic also
-omits the target stage's own outputs (it seeds the set with a leftover loop variable), so resume
-would skip the stage you just fixed.
 
 ## Checklist for the report back to the user
 

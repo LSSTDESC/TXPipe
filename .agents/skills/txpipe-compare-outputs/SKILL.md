@@ -25,6 +25,8 @@ What it compares:
 
 Statuses: `identical` (bitwise equal), `close` (not bitwise equal but within rtol/atol), `different`,
 `only-in-A`, `only-in-B`, `error` (e.g. unreadable/empty file), `bytes-differ` (non-science files only).
+An `error` for an empty `twopoint_data_*_raw.sacc` is expected when `TXSmokescreenBlinding` runs with
+`delete_unblinded: true` (it empties the unblinded file on purpose); compare the blinded file instead.
 The table's FRAC_BEYOND_TOL is over all values compared in the file; the per-dataset details below the
 table give per-dataset fractions.
 
