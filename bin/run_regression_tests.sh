@@ -84,6 +84,8 @@ add_pipeline redmagic                 examples/test/redmagic/pipeline.yml       
 add_pipeline lensfit                  examples/test/lensfit/pipeline.yml                  data/test/lensfit/outputs_lensfit/shear_xi_plus.png                            data/test/lensfit/logs_lensfit                       ""
 add_pipeline metadetect_source_only   examples/test/metadetect_source_only/pipeline.yml   data/test/metadetect_source_only/outputs_metadetect_source_only/shear_xi_plus.png             data/test/metadetect_source_only/logs_metadetect_source_only        "TX_DASK_DEBUG=1"
 add_pipeline mock_shear               examples/test/mock_shear/pipeline.yml               data/test/mock_shear/outputs_mock_shear/binned_shear_catalog.hdf5                 data/test/mock_shear/logs_mock_shear                    ""
+add_pipeline metadetect_cluster       examples/test/metadetect_cluster/pipeline.yml       data/test/metadetect_cluster/outputs_metadetect_cluster/cluster_sacc_catalog.sacc  data/test/metadetect_cluster/logs_metadetect_cluster    "" \
+    "python bin/make_metadetect_file_different_lengths.py"
 add_pipeline cmb                      examples/test/cmb/quaia.yml                         data/test/cmb/outputs_quaia/twopoint_data_fourier_cmb_cross_density_plot.png  data/test/cmb/logs_quaia                             ""
 add_pipeline metadetect_different_lengths examples/test/metadetect/pipeline.yml            data/test/metadetect/outputs_metadetect/shear_xi_plus.png                         data/test/metadetect/logs_metadetect                    "" \
     "rm -f data/test/metadetect/outputs_metadetect/shear_xi_plus.png && python bin/make_metadetect_file_different_lengths.py" \

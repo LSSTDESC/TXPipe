@@ -1,0 +1,60 @@
+# CI test of the cluster stages, chained as in a real analysis: the source
+# selection and tomographic bins, the cluster stacks, the background sources,
+# the response of each stack, the calibrated reduced tangential shear profiles
+# and the SACC file, on the 1 deg2 metadetect example and its redMaPPer clusters.
+# A change that breaks one stage or the files between them fails CI. The shear
+# catalog is the version of the example made by
+# bin/make_metadetect_file_different_lengths.py (as for the
+# metadetect_different_lengths test), whose sheared versions have other lengths
+# than ns, as real metadetect catalogs. See the "Cluster lensing profiles" page.
+stages:
+  - name: TXMetaDetectSelection             # cuts of the source sample, in each version
+  - name: TXSimpleRedshiftSourceTomography  # tomographic bins from the true redshift
+  - name: CLClusterBinningRedshiftRichness  # cluster stacks in redshift and richness
+  - name: CLClusterSourceSelect             # background sources of each cluster
+    nprocess: 2
+  - name: CLClusterShearCalibrator          # shear response of each stack
+  - name: CLClusterEnsembleProfiles         # calibrated stacked profiles, with CLMM
+  - name: CLClusterSACC                     # profiles and counts in a SACC file
+
+# modules and packages to import that have pipeline
+# stages defined in them
+modules: >
+    txpipe
+    txpipe.extensions
+
+python_paths: []
+
+# Where to put outputs
+output_dir: data/test/metadetect_cluster/outputs_metadetect_cluster
+
+# How to run the pipeline: mini, parsl, or cwl
+launcher:
+    name: mini
+    interval: 1.0
+
+# Where to run the pipeline
+site:
+    name: local
+    max_threads: 2
+
+# configuration settings
+config: examples/test/metadetect_cluster/config.yml
+
+# These are overall inputs to the whole pipeline, not generated within it
+inputs:
+    # made by bin/make_metadetect_file_different_lengths.py, so that the sheared
+    # versions are separate catalogs with other lengths, as in real metadetect data
+    shear_catalog: data/example/inputs/metadetect_shear_catalog_different_lengths.hdf5
+    cluster_catalog: data/example/inputs/cluster_catalog.hdf5
+    fiducial_cosmology: data/fiducial_cosmology.yml
+    # the redshift cut uses the tomographic bins, and the reduced shear needs no photo-z
+    source_photoz_pdfs: none
+
+# if supported by the launcher, restart the pipeline where it left off
+# if interrupted
+resume: true
+# where to put output logs for individual stages
+log_dir: data/test/metadetect_cluster/logs_metadetect_cluster
+# where to put an overall parsl pipeline log
+pipeline_log: data/test/metadetect_cluster/log.txt
