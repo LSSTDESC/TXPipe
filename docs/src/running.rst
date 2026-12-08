@@ -84,8 +84,9 @@ Like other pipeline options, this can be set in the pipeline file or overridden 
 
 You can also run just part of a pipeline with the ``from`` and ``to`` options, which take stage names. ``from=X`` runs stage ``X`` and every stage downstream of it, ``to=X`` runs stage ``X`` and everything it depends on, and both can be combined. The outputs of any stages trimmed off the start of the pipeline must already exist. For example, to re-run a stage you have fixed, and everything that depends on it, without deleting any files::
 
-    ceci pipeline.yml from=TXTwoPoint resume=restart
+    ceci pipeline.yml from=TXTwoPointFourier resume=restart
 
+Note that some stages, like ``TXTwoPoint``, cache intermediate results - these should be deleted before re-running like this.
 
 Site information
 ^^^^^^^^^^^^^^^^^^^^

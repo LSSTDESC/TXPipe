@@ -67,7 +67,7 @@ Reading:
 Combining results (collective ops — every rank must call them, so never put them after an early
 `return` or inside a rank-dependent branch):
 - scalars: `self.comm.allreduce(x)`; arrays: `in_place_reduce(arr, self.comm)` or
-  `mpi_reduce_large(...)` from `txpipe/utils/mpi_utils.py` (both no-ops / guarded for serial).
+  `mpi_reduce_large(...)` from `txpipe/utils/mpi_utils.py` (`in_place_reduce` is a no-op for serial).
   The `parallel_statistics` package (`ParallelMeanVariance`, `ParallelMean`) is also used.
 
 Writing — choose one:
