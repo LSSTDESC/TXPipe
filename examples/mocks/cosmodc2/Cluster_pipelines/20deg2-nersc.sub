@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH -A m1727
 #SBATCH -C cpu
-#SBATCH --qos=debug
-#SBATCH --time=00:30:00
+#SBATCH --qos=regular
+#SBATCH --time=02:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=32
 
-
+# Run from the TXPipe directory
 module load python
 conda activate ./conda
 ceci examples/mocks/cosmodc2/Cluster_pipelines/pipeline-20deg2-CL-nersc.yml

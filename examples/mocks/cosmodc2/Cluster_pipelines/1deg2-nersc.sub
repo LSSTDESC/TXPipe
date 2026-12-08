@@ -6,6 +6,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=32
 
+# Run from the TXPipe directory
 module load python
 conda activate ./conda
 ceci examples/mocks/cosmodc2/Cluster_pipelines/pipeline-1deg2-CL-nersc.yml
