@@ -2,6 +2,8 @@ import h5py
 import numpy as np
 import argparse
 import os
+import uuid
+import datetime
 parser = argparse.ArgumentParser(description='Cut out a subset')
 parser.add_argument('input_file', help='Input HDF5 catalog file')
 parser.add_argument('output_file', help='Output HDF5 file to write the cut-out to')
@@ -15,9 +17,14 @@ parser.add_argument('--thin', type=int, default=5)
 def copy_group(group_in, group_out, thin, bounds, parent_mask=None, skip=()):
     # A group with its own ra/dec is cut using them. Otherwise it uses the
     # cut from the nearest parent group that had ra/dec, if any.
-    if "ra" in group_in.keys():
-        ra = group_in['ra'][:]
-        dec = group_in['dec'][:]
+    if "ra" in group_in.keys() or "coord_ra" in group_in.keys():
+        if "ra" in group_in.keys():
+            ra = group_in['ra'][:]
+            dec = group_in['dec'][:]
+        else:
+            ra = group_in['coord_ra'][:]
+            dec = group_in['coord_dec'][:]
+
         ra_min, ra_max, dec_min, dec_max = bounds
         mask = (ra > ra_min) & (ra < ra_max)
         mask &= (dec > dec_min) & (dec < dec_max)
@@ -61,7 +68,8 @@ def trim_file(input_file, output_file, thin,
 
 def write_provenance(file_in, file_out, input_file, thin, bounds):
     # Keep the original provenance, but this is a new file, so it gets
-    # a new uuid etc., plus a record of the input file and the cut applied.
+    # a new uuid and creation time, plus a record of the input file and
+    # the cut applied.
     if 'provenance' in file_in:
         file_in.copy('provenance', file_out)
         input_uuid = file_in['provenance'].attrs.get('uuid', 'UNKNOWN')
@@ -72,6 +80,8 @@ def write_provenance(file_in, file_out, input_file, thin, bounds):
     ra_min, ra_max, dec_min, dec_max = bounds
     
     provenance = {
+        'uuid': uuid.uuid4().hex,
+        'creation': datetime.datetime.now().isoformat(),
         'cut_out/input_file': os.path.abspath(input_file),
         'cut_out/input_uuid': input_uuid,
         'cut_out/ra_min': ra_min,
