@@ -1,6 +1,7 @@
 import h5py
 import numpy as np
 import argparse
+import os
 parser = argparse.ArgumentParser(description='Cut out a subset')
 parser.add_argument('input_file', help='Input HDF5 catalog file')
 parser.add_argument('output_file', help='Output HDF5 file to write the cut-out to')
@@ -11,7 +12,7 @@ parser.add_argument('--dec-max', type=float, default=-30)
 parser.add_argument('--thin', type=int, default=5)
 
 
-def copy_group(group_in, group_out, thin, bounds, parent_mask=None):
+def copy_group(group_in, group_out, thin, bounds, parent_mask=None, skip=()):
     # A group with its own ra/dec is cut using them. Otherwise it uses the
     # cut from the nearest parent group that had ra/dec, if any.
     if "ra" in group_in.keys():
@@ -29,6 +30,8 @@ def copy_group(group_in, group_out, thin, bounds, parent_mask=None):
         group_out.attrs[key] = value
 
     for name, item in group_in.items():
+        if name in skip:
+            continue
         if isinstance(item, h5py.Group):
             print("Subgroup", name)
             subgroup_out = group_out.create_group(name)
@@ -50,17 +53,36 @@ def trim_file(input_file, output_file, thin,
     bounds = (ra_min, ra_max, dec_min, dec_max)
     with h5py.File(input_file, 'r') as file_in:
         with h5py.File(output_file, 'w') as file_out:
-            for key, value in file_in.attrs.items():
-                file_out.attrs[key] = value
+            # Treat the file root like any other group, so top-level
+            # datasets are cut if there are top-level ra/dec columns.
+            copy_group(file_in, file_out, thin, bounds, skip=('provenance',))
+            write_provenance(file_in, file_out, input_file, thin, bounds)
 
-            for name, item in file_in.items():
-                if name == 'provenance' or not isinstance(item, h5py.Group):
-                    # Copy provenance and any top-level datasets unchanged
-                    file_in.copy(name, file_out)
-                else:
-                    print("Group", name)
-                    group_out = file_out.create_group(name)
-                    copy_group(item, group_out, thin, bounds)
+
+def write_provenance(file_in, file_out, input_file, thin, bounds):
+    # Keep the original provenance, but this is a new file, so it gets
+    # a new uuid etc., plus a record of the input file and the cut applied.
+    if 'provenance' in file_in:
+        file_in.copy('provenance', file_out)
+        input_uuid = file_in['provenance'].attrs.get('uuid', 'UNKNOWN')
+    else:
+        file_out.create_group('provenance')
+        input_uuid = 'UNKNOWN'
+
+    ra_min, ra_max, dec_min, dec_max = bounds
+    
+    provenance = {
+        'cut_out/input_file': os.path.abspath(input_file),
+        'cut_out/input_uuid': input_uuid,
+        'cut_out/ra_min': ra_min,
+        'cut_out/ra_max': ra_max,
+        'cut_out/dec_min': dec_min,
+        'cut_out/dec_max': dec_max,
+        'cut_out/thin': thin,
+    }
+
+    for key, value in provenance.items():
+        file_out['provenance'].attrs[key] = value
 
 
 if __name__ == '__main__':
