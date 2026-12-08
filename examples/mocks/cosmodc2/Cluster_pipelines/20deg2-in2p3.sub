@@ -1,10 +1,12 @@
 #!/usr/bin/bash
-#SBATCH --time=01:00:00
+#SBATCH --time=02:00:00
 #SBATCH --partition=hpc
+#SBATCH --nodes=1
 #SBATCH --ntasks=30
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=128000
 
+# Run from the TXPipe directory, with the TXPipe environment set up
 source ./conda/bin/activate
 export HDF5_DO_MPI_FILE_SYNC=0
 ceci examples/mocks/cosmodc2/Cluster_pipelines/pipeline-20deg2-CL-in2p3.yml

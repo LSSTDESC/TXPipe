@@ -1,122 +1,52 @@
-TXComputeShearCalibrationMetadetect:
-    input_pz: false
-    bands: [r, i, z] #used for selection
-    T_cut: 0.5
-    s2n_cut: 10.0
-    max_rows: 1000
-    delta_gamma: 0.02
-    source_zbin_edges: [0.1, 3.0]
+# Cluster lensing on 20 deg2 of cosmoDC2: the metadetect source sample with
+# random forest tomography, the redMaPPer cluster stacks, and their calibrated
+# reduced tangential shear profiles. config-1deg2-CL.yml runs the same stages
+# on the 1 deg2 example data. See the "Cluster lensing profiles" page of the
+# documentation for the options.
+
+global:
     chunk_rows: 100000
-    true_z: false
 
+TXMetaDetectSelection:
+    T_min: 0.5
+    s2n_min: 10.0
 
-BPZliteInformer:
-    zmin: 0.0
-    zmax: 3.0
-    nzbins: 301
-    columns_file: ./data/bpz_riz.columns
-    bpz_ref_data_path: ./data/example/rail-bpz-inputs
-    spectra_file: CWWSB4.list
-    prior_band: i
-    ref_band: i
-    # Not sure about this
-    prior_file: hdfn_gen
-    p_min: 0.005
-    gauss_kernel: 0.0
-    mag_err_min: 0.005
-    inform_options: {save_train: false, load_model: false, modelfile: BPZpriormodel.out}
-    madau_reddening: no
+# The tomographic bins of each version of the catalog, which the background
+# cut (redshift_cut_criterion: tomo_bins) uses
+TXTrainRandomForestTomography: &tomography
     bands: [r, i, z]
-    zp_errors: [0.01, 0.01, 0.01]
-    hdf5_groupname: photometry
+    source_zbin_edges: [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 3.0]
 
-
-
-BPZliteEstimator:
-    zmin: 0.0
-    zmax: 3.0
-    dz: 0.01
-    nzbins: 301
-    bpz_ref_data_path: ./data/example/rail-bpz-inputs
-    bands: [mag_r, mag_i, mag_z]
-    err_bands: [mag_err_r, mag_err_i, mag_err_z]
-    filter_list: [DC2LSST_r, DC2LSST_i, DC2LSST_z]
-    hdf5_groupname: shear/00
-    nondetect_val: .inf
-    columns_file: ./data/bpz_riz.columns
-    spectra_file: CWWSB4.list
-    ref_band: mag_i
-    prior_file: hdfn_gen
-    p_min: 0.005
-    gauss_kernel: 0.0
-    zp_errors: [0.01, 0.01, 0.01]
-    mag_err_min: 0.005
-    madau_reddening: false
-    mag_limits:
-        mag_r: 29.06
-        mag_i: 28.62
-        mag_z: 27.98
+TXApplyRandomForestSourceTomography: *tomography
 
 CLClusterBinningRedshiftRichness:
-    zedge: [0.2, 0.4, 0.6, 0.8, 1.0, 1.2]
-    richedge: [10, 20., 35., 200.]
-#    zedge: [0.2, 0.4]
-#    richedge: [20., 25.]
+    zedge: [0.2, 0.4, 0.6, 0.8, 1.0]
+    richedge: [10., 20., 35., 200.]
 
 CLClusterSourceSelect:
-    chunk_rows: 100_000  # rows to read at once from source cat
-    max_radius: 10.  # Mpc
-    delta_z: 0.2   # redshift buffer
-    redshift_cut_criterion: zmode
-    redshift_cut_criterion_pdf_fraction: 0.9
-    use_true_shear: false
+    max_radius: 10.0                    # Mpc
+    delta_z: 0.2                        # sources behind z_cluster + delta_z
+    redshift_cut_criterion: tomo_bins   # the tomographic bin of each version
+    variant_pairs: true                 # the pairs of each sheared version, for the response
 
 CLClusterShearCalibrator:
     # the radial bins must be those of CLClusterEnsembleProfiles
-    r_min: 0.5  #in Mpc
-    r_max: 10.  #in Mpc
+    r_min: 0.5
+    r_max: 10.0
     nbins: 3
     bin_units: mpc
-    delta_gamma: 0.02  # as in TXComputeShearCalibrationMetadetect
+    delta_gamma: 0.02                   # the shear difference of the 1p and 1m versions
 
 CLClusterEnsembleProfiles:
-    #radial bin definition
-    r_min: 0.5  #in Mpc
-    r_max: 10.  #in Mpc
-    nbins: 3  # number of bins
-    #type of profile
-    delta_sigma: false  # reduced shear, or delta sigma if true
-    magnification_profile: false
-    redshift_weight_criterion: zmode
-    use_true_shear: false
-    shear_calibration: cluster_stack  # the response of each stack, from CLClusterShearCalibrator
-    coordinate_system: celestial #euclidean or celestial
-    bin_units: 'mpc'
+    r_min: 0.5
+    r_max: 10.0
+    nbins: 3
+    bin_units: mpc
+    redshift_weight_criterion: none     # the reduced shear needs no source redshift
+    shear_calibration: cluster_stack    # the response of each stack, from CLClusterShearCalibrator
+    cov_type: jackknife_covariance
+
 CLClusterSACC:
-    survey_name: 'cosmodc2-20deg2-CL'
+    survey_name: cosmodc2-20deg2
     area: 20.0
-TXTrainRandomForestTomography:
-    bands: [r, i, z] #used for selection
-    source_zbin_edges: [0.1, 3.0]
-TXMetaDetectSelection:
-    input_pz: false
-    bands: [r, i, z] #used for selection
-    T_min: 0.5
-    s2n_min: 10.0
-    max_rows: 1000
-    delta_gamma: 0.02
-    source_zbin_edges: [0.1, 3.0]
-    chunk_rows: 100000
-    true_z: false
-
-TXApplyRandomForestSourceTomography:
-    input_pz: false
-    bands: [r, i, z] #used for selection
-    T_cut: 0.5
-    s2n_cut: 10.0
-    max_rows: 1000
-    delta_gamma: 0.02
-    source_zbin_edges: [0.1, 3.0]
-    chunk_rows: 100000
-    true_z: false
-
+    cov_component: tan_jk

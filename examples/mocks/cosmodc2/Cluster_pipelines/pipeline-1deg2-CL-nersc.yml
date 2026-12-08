@@ -1,16 +1,10 @@
-#this step depends on where you run
-#for CCin2p3
-# site:
-#     name: cc-parallel
-#     mpi_command: "mpirun -n"
+# The 20 deg2 cosmoDC2 cluster pipeline on the 1 deg2 example data, to test it
+# quickly at a site. Run from the TXPipe directory.
 
-#for NERSC
+# NERSC Perlmutter: run with sbatch examples/mocks/cosmodc2/Cluster_pipelines/1deg2-nersc.sub
 site:
-    name: cori-batch
-    image: ghcr.io/lsstdesc/txpipe-dev
+    name: nersc-interactive
 
-
-#all the following steps should not depend on where you run 
 launcher:
     name: mini
     interval: 3.0
@@ -18,46 +12,34 @@ launcher:
 modules: >
     txpipe
     txpipe.extensions
-    rail.estimation.algos.bpz_lite
 
 python_paths: []
 
 stages:
-#    - name: TXComputeShearCalibrationMetadetect
-#      nprocess: 1
-#    - name: BPZliteInformer
-#      nprocess: 1
-#    - name: BPZ_lite
-#      nprocess: 1
-  - name: CLClusterBinningRedshiftRichness
-    nprocess: 1
-  - name: CLClusterSourceSelect
-    nprocess: 1
-  - name: CLClusterShearCalibrator
-    nprocess: 1
-  - name: CLClusterEnsembleProfiles
-    nprocess: 1
-#    - name: CLClusterDataVector
-#      nprocess: 1
-
-
+  - name: TXMetaDetectSelection             # cuts of the source sample, in each version
+    nprocess: 32
+  - name: TXTrainRandomForestTomography     # tomographic bins, trained on the spectroscopic sample
+    threads_per_process: 4
+  - name: TXApplyRandomForestSourceTomography
+    nprocess: 32
+  - name: CLClusterBinningRedshiftRichness  # cluster stacks in redshift and richness
+  - name: CLClusterSourceSelect             # background sources of each cluster
+    nprocess: 32
+  - name: CLClusterShearCalibrator          # shear response of each stack
+  - name: CLClusterEnsembleProfiles         # calibrated stacked profiles, with CLMM
+  - name: CLClusterSACC                     # profiles and counts in a SACC file
 
 output_dir: data/mocks/cosmodc2/outputs-1deg2-CL
 config: examples/mocks/cosmodc2/Cluster_pipelines/config-1deg2-CL.yml
 
 inputs:
-    # See README for paths to download these files
-    shear_catalog: ./data/example/inputs/metadetect_shear_catalog.hdf5
-    #photometry_catalog:  ./data/example/inputs/photometry_catalog.hdf5
-    fiducial_cosmology: ./data/fiducial_cosmology.yml
-    #calibration_table: ./data/example/inputs/sample_cosmodc2_w10year_errors.dat
-    #spectroscopic_catalog: ./data/example/inputs/mock_spectroscopic_catalog.hdf5
-    cluster_catalog: ./data/example/inputs/cluster_catalog.hdf5
-    # made by the metadetect test pipeline, examples/test/metadetect/pipeline.yml
-    shear_selection: data/test/metadetect/outputs_metadetect/shear_selection.hdf5
-    shear_bin_assignments: data/test/metadetect/outputs_metadetect/shear_bin_assignments.hdf5
-    source_photoz_pdfs: ./data/example/inputs/photoz_pdfs.hdf5
-resume: true
-log_dir: data/mocks/cosmodc2/logs
-pipeline_log: data/mocks/cosmodc2/log_1deg2.txt
+    shear_catalog: data/example/inputs/metadetect_shear_catalog.hdf5
+    spectroscopic_catalog: data/example/inputs/mock_spectroscopic_catalog.hdf5
+    cluster_catalog: data/example/inputs/cluster_catalog.hdf5
+    fiducial_cosmology: data/fiducial_cosmology.yml
+    # the background cut uses the tomographic bins, and the reduced shear needs no photo-z
+    source_photoz_pdfs: none
 
+resume: true
+log_dir: data/mocks/cosmodc2/logs-1deg2-CL
+pipeline_log: data/mocks/cosmodc2/log-1deg2-CL.txt

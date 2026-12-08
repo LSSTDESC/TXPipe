@@ -1,0 +1,54 @@
+# Calibrated reduced tangential shear profiles of DP2 clusters, with the AnaCal
+# shear catalog. Each sheared version has its own cuts and mean_z, which the
+# background cut uses. From the TXPipe directory at NERSC:
+#     sbatch examples/dp2/Cluster_pipelines/nersc.sub anacal
+
+site:
+    name: nersc-interactive
+
+launcher:
+    name: mini
+    interval: 3.0
+
+modules: >
+    txpipe
+    txpipe.extensions
+
+python_paths: []
+
+stages:
+  - name: TXCutShearCatalog                 # the objects inside the mask
+    nprocess: 64
+    aliases:
+      shear_catalog: full_shear_catalog
+      cut_shear_catalog: shear_catalog
+  - name: TXAnacalSelection                 # cuts of the source sample, in each version
+    nprocess: 64
+  - name: TXSimpleRedshiftSourceTomography  # source bin from mean_z, in each version
+    nprocess: 64
+  - name: CLClusterBinningRedshiftRichness  # cluster stacks in redshift and richness
+  - name: CLClusterSourceSelect             # background sources of each cluster, in each version
+    nprocess: 64
+  - name: CLClusterShearCalibrator          # shear response of each stack and radial bin
+  - name: CLClusterEnsembleProfiles         # calibrated stacked profiles, with CLMM
+  - name: CLClusterSACC                     # profiles and counts in a SACC file
+
+output_dir: data/dp2/clusters/anacal
+config: examples/dp2/Cluster_pipelines/anacal/config.yml
+
+inputs:
+    full_shear_catalog:
+        id: 315                     # txpipe_dp2_shear_catalog_anacal_full 0.2.0
+    mask:
+        id: 324                     # txpipe_dp2_anacal_mask_wide 0.1.0, already a TXPipe mask
+    cluster_catalog:
+        id: 327                     # external_0723_x_dp2_clusters 0.1.0
+    fiducial_cosmology: data/fiducial_cosmology.yml
+    # the redshift cut uses the mean_z of the shear catalog, and the reduced
+    # shear profiles need no photo-z
+    source_photoz_pdfs: none
+
+registry: {}
+resume: true
+log_dir: data/dp2/clusters/anacal/logs
+pipeline_log: data/dp2/clusters/anacal/log.txt

@@ -54,9 +54,15 @@ TXPipe catalog files are almost all stored in HDF5 format. They are described in
     * - cluster_catalog
       - :ref:`Cluster catalogs`
       - Locations, redshifts, and richness of clusters
-    * - cluster_shear_catalogs
-      - :ref:`Cluster Shear Catalogs`
-      - An catalog of shear values around clusters.
+    * - cluster_shear_selection
+      - :ref:`Cluster Source Selection`
+      - The background sources of each cluster, as rows of the shear catalog, made by CLClusterSourceSelect
+    * - cluster_shear_response
+      - :ref:`Cluster Shear Response`
+      - The shear response of the sources of each cluster stack, made by CLClusterShearCalibrator
+    * - cluster_source_quantities
+      - :ref:`Cluster Source Quantities`
+      - The calibrated shears, tangential components and weights of the sources of each cluster, made by CLClusterEnsembleProfiles
     * - exposures
       - :ref:`Exposure catalogs`
       - Catalogs centers of exposurs for use in systematics tests
@@ -106,7 +112,7 @@ TXPipe catalog files are almost all stored in HDF5 format. They are described in
       - :ref:`Binned random catalogs`
       - Random catalog with the footprint of the source sample, split into tomographic bins
     * - cluster_catalog_tomography
-      - :ref:`Cluster catalogs`
+      - :ref:`Cluster Stacks`
       - Cluster redshift/richness binning, made by CLClusterBinningRedshiftRichness
     * - cluster_data_catalog
       - :ref:`Cluster catalogs`
@@ -621,7 +627,7 @@ In a few miscellaneous cases, TXPipe uses the Python pickle format for storing d
   * - source_direct_calibration_model
     - Model for the NZDIR photo-z n(z) estimation for the source sample
   * - cluster_profiles
-    - Cluster ensemble radial profiles
+    - Stacked radial profiles of each cluster stack (CLMM ClusterEnsemble objects), made by CLClusterEnsembleProfiles
   * - shear_tomography_classifier
     - Trained random forest used to assign source galaxies to tomographic bins, made by TXTrainRandomForestTomography
 

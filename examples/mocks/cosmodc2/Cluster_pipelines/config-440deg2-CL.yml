@@ -1,0 +1,45 @@
+# The cosmoDC2 cluster data vector of the CLPipe paper (arXiv:2611.19899):
+# redMaPPer clusters with richness 20-200 and z 0.2-0.8 in 24 stacks, the
+# true shears of the sources behind z_cluster + 0.2 (true redshifts), and
+# Delta Sigma from 1.1 to 3.68 Mpc in 7 bins with a bootstrap covariance.
+# The pairs and profiles of this set-up are those of the paper, which was
+# made with the older cluster stages (CLClusterShearCatalogs).
+
+global:
+    chunk_rows: 100000
+
+# no S/N or size cuts, as in the paper (only flags == 0 and positive S/N and size)
+TXMetaDetectSelection:
+    s2n_min: 0.0
+    T_min: 0.0
+
+# one bin, from the true redshift: the sources with 0.1 <= z < 3
+TXSimpleRedshiftSourceTomography:
+    redshift_col: redshift_true
+    source_zbin_edges: [0.1, 3.0]
+
+CLClusterBinningRedshiftRichness:
+    zedge: [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+    richedge: [20., 35., 70., 100., 200.]
+
+CLClusterSourceSelect:
+    max_radius: 8.0                 # Mpc
+    delta_z: 0.2
+    redshift_cut_criterion: ztrue
+    require_tomo_bin: true
+
+CLClusterEnsembleProfiles:
+    r_min: 1.1
+    r_max: 3.68
+    nbins: 7
+    bin_units: mpc
+    delta_sigma: true
+    redshift_weight_criterion: ztrue
+    use_true_shear: true
+    shear_calibration: none         # true shears
+    cov_type: bootstrap_covariance
+
+CLClusterSACC:
+    survey_name: cosmodc2_redmapper
+    area: 440.0
+    cov_component: tan_bs

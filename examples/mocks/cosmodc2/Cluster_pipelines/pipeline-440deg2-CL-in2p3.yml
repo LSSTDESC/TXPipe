@@ -1,0 +1,43 @@
+# The cosmoDC2 cluster data vector of the CLPipe paper, on the 440 deg2
+# cosmoDC2 catalogs at CC-IN2P3 (see config-440deg2-CL.yml). Run from the
+# TXPipe directory with sbatch examples/mocks/cosmodc2/Cluster_pipelines/440deg2-in2p3.sub
+
+site:
+    name: cc-parallel
+    mpi_command: mpirun -n
+
+launcher:
+    name: mini
+    interval: 3.0
+
+modules: >
+    txpipe
+    txpipe.extensions
+
+python_paths: []
+
+stages:
+  - name: TXMetaDetectSelection
+    nprocess: 30
+  - name: TXSimpleRedshiftSourceTomography
+    nprocess: 30
+  - name: CLClusterBinningRedshiftRichness
+  - name: CLClusterSourceSelect
+    nprocess: 30
+  - name: CLClusterEnsembleProfiles
+  - name: CLClusterSACC
+
+output_dir: data/mocks/cosmodc2/outputs-440deg2-CL
+config: examples/mocks/cosmodc2/Cluster_pipelines/config-440deg2-CL.yml
+
+inputs:
+    shear_catalog: /sps/lsst/groups/clusters/cl_pipeline_project/TXPipe_data/cosmodc2/full/shear_catalog.hdf5
+    cluster_catalog: /sps/lsst/groups/clusters/cl_pipeline_project/TXPipe_data/cosmodc2/full/cluster_catalog.hdf5
+    fiducial_cosmology: /sps/lsst/groups/clusters/cl_pipeline_project/TXPipe_data/cosmodc2/fiducial_cosmology.yml
+    # true redshifts and true shears: no photo-z and no response
+    source_photoz_pdfs: none
+    cluster_shear_response: none
+
+resume: true
+log_dir: data/mocks/cosmodc2/logs-440deg2-CL
+pipeline_log: data/mocks/cosmodc2/log-440deg2-CL.txt

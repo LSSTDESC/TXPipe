@@ -40,9 +40,12 @@ The pipelines marked "CI" below are run end to end on every pull request, on the
     * - ``mock_shear``
       - Simple
       - (CI) Converts a text-file mock shear catalog and runs selection and binning on it.
+    * - ``metadetect_cluster``
+      - Metadetect
+      - (CI) The cluster lensing stages on the 1 square degree example and its redMaPPer clusters. See :ref:`Cluster lensing profiles`.
     * - ``cosmodc2``
       - Metacal, metadetect
-      - Larger CosmoDC2 simulations (1 and 20 square degrees), with variants for different computing sites, a redMaGiC lens sample, and cluster pipelines in ``Cluster_pipelines``.
+      - Larger CosmoDC2 simulations (1 and 20 square degrees), with variants for different computing sites, a redMaGiC lens sample, and cluster lensing pipelines in ``Cluster_pipelines`` (see :ref:`Cluster lensing profiles`).
     * - ``2.2i``, ``skysim``, ``buzzard``
       - Metacal (and other)
       - DC2 Run 2.2i, SkySim5000 and Buzzard simulations.
@@ -63,7 +66,7 @@ The pipelines marked "CI" below are run end to end on every pull request, on the
       - Rubin DC2-like data (DP0.2) and Data Preview 1. The DP1 pipeline is a template, run with ``-t field=ecdfs`` (or ``edfs``, ``lglf``).
     * - ``dp2``
       - Metadetect, scalar metadetect
-      - Rubin Data Preview 2 and DESC-processed versions of it. See :ref:`Rubin DP2 data`.
+      - Rubin Data Preview 2 and DESC-processed versions of it, and cluster lensing pipelines in ``Cluster_pipelines``. See :ref:`Rubin DP2 data`.
     * - ``desi_mocks``, ``desi_dr1_stage3``
       - Simple
       - DESI mock catalogs and DR1 data.

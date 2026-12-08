@@ -22,6 +22,7 @@ It is designed to take catalogs of objects (as produced by the LSST Project), an
    files
    selection_tomography
    shear_calibration
+   cluster_lensing
    masking
    weights
 

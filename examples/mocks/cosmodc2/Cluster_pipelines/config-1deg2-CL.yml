@@ -1,100 +1,51 @@
+# The stages of config-20deg2-CL.yml on the 1 deg2 example data
+# (data/example/inputs), a quick test of the cosmoDC2 cluster pipeline at a
+# site. Only the cluster stacks, the radial range and the covariance change:
+# the field is too small for more stacks and for jackknife regions.
+
 global:
-    # DeltaSigma profiles and the Sigma_crit^-2 weights of their response, the same for
-    # CLClusterShearCalibrator and CLClusterEnsembleProfiles
-    delta_sigma: true
-    redshift_weight_criterion: ztrue
-
-TXComputeShearCalibrationMetadetect:
-    input_pz: false
-    bands: [r, i, z] #used for selection
-    T_cut: 0.5
-    s2n_cut: 10.0
-    max_rows: 1000
-    delta_gamma: 0.02
-    source_zbin_edges: [0.1, 3.0]
     chunk_rows: 100000
-    true_z: false
 
-    
-TXSourceTomography:
-    bands: [r, i, z] #used for selection
-    source_zbin_edges: [0.1, 3.0]
+TXMetaDetectSelection:
+    T_min: 0.5
+    s2n_min: 10.0
 
-Inform_BPZ_lite:
-    zmin: 0.0
-    zmax: 3.0
-    nzbins: 301
-    columns_file: ./data/bpz_riz.columns
-    bpz_ref_bpz_ref_data_path: ./data/example/rail-bpz-inputs
-    spectra_file: CWWSB4.list
-    prior_band: i
-    ref_band: i
-    # Not sure about this
-    prior_file: hdfn_gen
-    p_min: 0.005
-    gauss_kernel: 0.0
-    mag_err_min: 0.005
-    inform_options: {save_train: false, load_model: false, modelfile: BPZpriormodel.out}
-    madau_reddening: no
+# The tomographic bins of each version of the catalog, which the background
+# cut (redshift_cut_criterion: tomo_bins) uses
+TXTrainRandomForestTomography: &tomography
     bands: [r, i, z]
-    zp_errors: [0.01, 0.01, 0.01]
-    hdf5_groupname: photometry
+    source_zbin_edges: [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 3.0]
 
-
-
-BPZ_lite:
-    zmin: 0.0
-    zmax: 3.0
-    dz: 0.01
-    nzbins: 301
-    bpz_ref_data_path: ./data/example/rail-bpz-inputs
-    bands: [mag_r, mag_i, mag_z]
-    err_bands: [mag_err_r, mag_err_i, mag_err_z]
-    hdf5_groupname: shear/00
-    nondetect_val: .inf
-    columns_file: ./data/bpz_riz.columns
-    spectra_file: CWWSB4.list
-    ref_band: mag_i
-    prior_file: hdfn_gen
-    p_min: 0.005
-    gauss_kernel: 0.0
-    zp_errors: [0.01, 0.01, 0.01]
-    mag_err_min: 0.005
-    madau_reddening: false
-    mag_limits:
-        mag_r: 29.06
-        mag_i: 28.62
-        mag_z: 27.98
+TXApplyRandomForestSourceTomography: *tomography
 
 CLClusterBinningRedshiftRichness:
     zedge: [0.2, 0.4, 0.6, 0.8]
     richedge: [5., 10., 100.]
 
 CLClusterSourceSelect:
-    chunk_rows: 100_000  # rows to read at once from source cat
-    max_radius: 5   # Mpc
-    delta_z: 0.2   # redshift buffer
-    redshift_cut_criterion: ztrue
-    redshift_cut_criterion_pdf_fraction: 0.9
-    use_true_shear: false
+    max_radius: 5.0                     # Mpc
+    delta_z: 0.2                        # sources behind z_cluster + delta_z
+    redshift_cut_criterion: tomo_bins   # the tomographic bin of each version
+    variant_pairs: true                 # the pairs of each sheared version, for the response
 
 CLClusterShearCalibrator:
     # the radial bins must be those of CLClusterEnsembleProfiles
-    r_min: 0.5  #in Mpc
-    r_max: 5.  #in Mpc
+    r_min: 0.5
+    r_max: 5.0
     nbins: 5
     bin_units: mpc
-    delta_gamma: 0.02  # as in TXComputeShearCalibrationMetadetect
+    delta_gamma: 0.02                   # the shear difference of the 1p and 1m versions
 
 CLClusterEnsembleProfiles:
-    #radial bin definition
-    r_min: 0.5  #in Mpc
-    r_max: 5.  #in Mpc
-    nbins: 5  # number of bins
-    #type of profile
-    magnification_profile: false
-    coordinate_system: celestial #euclidean or celestial, when using shear_true we shoudl use celestial
-    use_true_shear: false
-    shear_calibration: cluster_stack  # the response of each stack, from CLClusterShearCalibrator
-    cov_type: sample_covariance  # the clusters of the 1 deg2 field are all in one jackknife pixel
+    r_min: 0.5
+    r_max: 5.0
+    nbins: 5
+    bin_units: mpc
+    redshift_weight_criterion: none     # the reduced shear needs no source redshift
+    shear_calibration: cluster_stack    # the response of each stack, from CLClusterShearCalibrator
+    cov_type: sample_covariance         # all the clusters are in one jackknife pixel
 
+CLClusterSACC:
+    survey_name: cosmodc2-1deg2
+    area: 1.0
+    cov_component: tan_sc

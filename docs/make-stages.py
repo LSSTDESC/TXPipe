@@ -284,6 +284,17 @@ Source Injection:
         - TXIngestSSIDESBalrog
         - TXIngestSSIDetectionDESBalrog
 
+Cluster Lensing:
+    blurb: |
+        These stages measure the stacked weak lensing profiles of clusters, in the
+        extension module txpipe.extensions; see :ref:`Cluster lensing profiles`.
+    stages:
+        - CLClusterBinningRedshiftRichness
+        - CLClusterSourceSelect
+        - CLClusterShearCalibrator
+        - CLClusterEnsembleProfiles
+        - CLClusterSACC
+
 Extensions:
     blurb: |
         These stages are written for TXPipe extension projects. They are not imported
@@ -293,11 +304,6 @@ Extensions:
         - TXTwoPointSCIAArc
         - TXTwoPointSourcePixel
         - TXTwoPointCluster
-        - CLClusterBinningRedshiftRichness
-        - CLClusterSourceSelect
-        - CLClusterShearCalibrator
-        - CLClusterEnsembleProfiles
-        - CLClusterSACC
         - TXIngestPlanckLensingMaps
         - TXIngestQuaia
         - TXCMBLensingCrossMonteCarloCorrection

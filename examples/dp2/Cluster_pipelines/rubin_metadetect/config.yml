@@ -1,0 +1,166 @@
+# Config of Cluster_pipelines/rubin_metadetect/pipeline.yml. The source stages and their
+# options are those of examples/dp2/rubin_metadetect/analysis_rubin_metadetect.yml
+# (copied from its config): the cuts, the SOM tomographic bins of each
+# sheared version and their collation.
+
+global:
+    chunk_rows: 1000000
+    nside: 2048
+    sparse: true
+    zbins_min: 0.0 
+    zbins_max: 3.0
+    zbins_dz: 0.02
+    redshift_col: z
+    som_wrap: false
+    som_take_log: true
+    convert_to_flux: false
+    som_shape:
+    - 32
+    - 32
+    debug: false
+    chunk_size: 100000
+    source_zbin_edges: [0.1, 0.4, 0.6, 0.8, 9999.9]
+
+TXCutShearCatalog:
+    ra_col: ra
+    dec_col: dec
+
+{% for variant in ["ns", "1p", "1m", "2p", "2m"] %}
+PZAssignGalaxiesToCells_{{ variant }}:
+    output_mode: default
+    hdf5_groupname: 'shear/{{ variant }}'
+    calculated_point_estimates:  []
+    recompute_point_estimates: false
+    inputs:
+    - r_pgaussFlux
+    - i_pgaussFlux
+    - z_pgaussFlux
+    input_errs:
+    - r_pgaussFluxErr
+    - i_pgaussFluxErr
+    - z_pgaussFluxErr
+    zero_points:
+    - 31.4
+    - 31.4
+    - 31.4
+    som_minerror: 0.001
+    set_threshold: true
+    thresh_val: 1.0e-05
+    name: PZAssignGalaxiesToCells_{{ variant }}
+    thresh_val_err: 1.0e-05
+
+PZTomographyAndNZ_{{ variant }}:
+    output_mode: default
+    hdf5_groupname: 'shear/{{ variant }}'
+    calculated_point_estimates: []
+    recompute_point_estimates: false
+    make_equal_occ_bins: false
+    bin_edges:
+    - 0.1
+    - 0.4
+    - 0.6
+    - 0.8
+    - 9999.9
+    name: PZTomographyAndNZ_{{ variant }}
+    balrog_groupname: "shear/{{ variant }}"
+{% endfor %}
+  
+
+PZAssignSpectroGalaxiesToCells:
+    output_mode: default
+    chunk_size: 10000
+    hdf5_groupname: ''
+    calculated_point_estimates: []
+    recompute_point_estimates: false
+    inputs:
+    - r_pgaussFlux
+    - i_pgaussFlux
+    - z_pgaussFlux
+    input_errs:
+    - r_pgaussFluxErr
+    - i_pgaussFluxErr
+    - z_pgaussFluxErr
+    zero_points:
+    - 31.4
+    - 31.4
+    - 31.4
+    som_shape:
+    - 32
+    - 32
+    som_minerror: 0.001
+    set_threshold: true
+    thresh_val: 1.0e-05
+    name: PZAssignSpectroGalaxiesToCells
+
+PZRedshiftsForCells:
+    output_mode: default
+    chunk_size: 10000
+    hdf5_groupname: ''
+    calculated_point_estimates: []
+    recompute_point_estimates: false
+    deep_groupname: ''
+    name: PZRedshiftsForCells
+
+PZSOMInformer:
+    output_mode: default
+    redshift_col: z
+    hdf5_groupname: ''
+    inputs:
+    - r_pgaussFlux
+    - i_pgaussFlux
+    - z_pgaussFlux
+    input_errs:
+    - r_pgaussFluxErr
+    - i_pgaussFluxErr
+    - z_pgaussFluxErr
+    zero_points:
+    - 31.4
+    - 31.4
+    - 31.4
+    som_minerror: 0.001
+    set_threshold: true
+    thresh_val: 1.0e-05
+    thresh_val_err: 1.0e-05
+    name: PZSOMInformer
+
+# The cluster stages: calibrated reduced tangential shear profiles. Delta Sigma
+# would need a redshift for each source, and these sources only have SOM bins.
+CLClusterBinningRedshiftRichness:
+    zedge: [0.2, 0.4, 0.6, 0.8]
+    richedge: [20., 35., 1000.]        # one stack above 35: few clusters with sources at high richness
+
+CLClusterSourceSelect:
+    chunk_rows: 100000
+    max_radius: 5.0                     # Mpc
+    delta_z: 0.2                        # sources in the SOM bins behind z_cluster + delta_z
+    redshift_cut_criterion: tomo_bins   # the only cut for separate metadetect versions
+    variant_pairs: true                 # the pairs of each sheared version, for the response
+
+CLClusterShearCalibrator:
+    # the radial bins must be those of CLClusterEnsembleProfiles
+    r_min: 0.2
+    r_max: 4.5
+    nbins: 4
+    bin_units: mpc
+    radial_calibration: true            # one response per radial bin of each stack
+    delta_gamma: 0.02                   # the shear difference of the 1p and 1m versions
+    chunk_rows: 100000
+
+CLClusterEnsembleProfiles:
+    r_min: 0.2
+    r_max: 4.5
+    nbins: 4
+    bin_units: mpc
+    redshift_weight_criterion: none     # the reduced shear needs no source redshift
+    shear_calibration: cluster_stack
+    # DP2 metadetect g1/g2 are in the image-pixel frame, whose g2 has the
+    # opposite sign to the sky frame: "celestial" averages g_t to zero
+    coordinate_system: euclidean
+    cov_type: jackknife_covariance
+    jackknife_nside: 64
+    chunk_rows: 100000
+
+CLClusterSACC:
+    survey_name: dp2
+    area: 855.1                     # deg2, the valid area of the mask (registry id 138)
+    cov_component: tan_jk

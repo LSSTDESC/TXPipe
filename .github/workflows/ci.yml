@@ -195,6 +195,8 @@ jobs:
             pipeline: mock_shear
           - os: ubuntu-latest
             pipeline: metadetect_different_lengths
+          - os: ubuntu-latest
+            pipeline: metadetect_cluster
           - os: macos-latest
             pipeline: metadetect
 
@@ -250,6 +252,12 @@ jobs:
         # and checks that the expected output file was produced.
         bin/run_regression_tests.sh ${{ matrix.pipeline }}
 
+    - name: Execute the cluster tutorial notebook
+      if: ${{ matrix.pipeline == 'metadetect_cluster' }}
+      run: |
+        source ./conda/bin/activate
+        jupyter execute notebooks/cluster_counts/CL_tutorial.ipynb
+
     - name: Execute Welcome Notebook
       if: ${{ matrix.pipeline == 'metadetect' && matrix.os == 'ubuntu-latest' }}
       run: |
@@ -278,6 +286,14 @@ jobs:
 
         # Starts
         ceci --flow-chart flow7.png examples/dp2/star_catalog/star_catalog_ingest.yml
+
+        # Cluster lensing
+        ceci --flow-chart flow8.png examples/dp2/Cluster_pipelines/anacal/pipeline.yml
+        ceci --flow-chart flow9.png examples/dp2/Cluster_pipelines/rubin_metadetect/pipeline.yml
+        ceci --flow-chart flow10.png examples/dp2/Cluster_pipelines/desc_metadetect/pipeline.yml
+        for f in examples/mocks/cosmodc2/Cluster_pipelines/pipeline-*.yml; do
+            ceci --flow-chart flow-cluster.png $f
+        done
 
 
     - name: Show logs

@@ -1,0 +1,46 @@
+global:
+    chunk_rows: 100000
+
+TXMetaDetectSelection:
+    T_min: 0.5
+    s2n_min: 10.0
+
+TXSimpleRedshiftSourceTomography:
+    redshift_col: redshift_true
+    source_zbin_edges: [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0]
+
+CLClusterBinningRedshiftRichness:
+    zedge: [0.2, 0.4, 0.6, 0.8]
+    richedge: [5., 10., 100.]
+
+CLClusterSourceSelect:
+    chunk_rows: 10000                   # several chunks, so that both processes find pairs
+    max_radius: 5.0                     # Mpc
+    delta_z: 0.2                        # sources behind z_cluster + delta_z
+    redshift_cut_criterion: tomo_bins   # the only cut for separate metadetect versions
+    require_tomo_bin: true
+    variant_pairs: true                 # pairs of each sheared version, for the response
+
+CLClusterShearCalibrator:
+    # the radial bins must be those of CLClusterEnsembleProfiles
+    r_min: 0.5
+    r_max: 5.0
+    nbins: 5
+    bin_units: mpc
+    delta_gamma: 0.02                   # the shear difference of the 1p and 1m versions
+    n_bootstrap: 20
+
+CLClusterEnsembleProfiles:
+    r_min: 0.5
+    r_max: 5.0
+    nbins: 5
+    bin_units: mpc
+    redshift_weight_criterion: none     # the reduced shear needs no source redshift
+    shear_calibration: cluster_stack
+    # all the clusters of the 1 deg2 field are in one jackknife pixel
+    cov_type: sample_covariance
+
+CLClusterSACC:
+    survey_name: example
+    cov_component: tan_sc
+    area: 1.0

@@ -52,3 +52,9 @@ The tomography in these pipelines uses a self-organizing map (SOM) in RAIL. In o
 The RAIL stages need the RAIL packages listed in ``bin/environment-local.yml``. See :ref:`Source selection and tomography` for the general structure.
 
 Outputs from the example pipelines for the Rubin and DESC catalogs are shown in ``examples/dp2/rubin_metadetect/dp2-shear.png`` and ``examples/dp2/rubin_metadetect/dp2-shear-and-pz.png``.
+
+
+Cluster lensing pipelines
+-------------------------
+
+``examples/dp2/Cluster_pipelines`` has a cluster lensing pipeline for each DP2 shear catalog: ``anacal``, ``rubin_metadetect`` and ``desc_metadetect``. Each runs the source stages of the analysis pipeline of its catalog, then the cluster stages, and makes calibrated reduced tangential shear profiles. Run one at NERSC with ``sbatch examples/dp2/Cluster_pipelines/nersc.sub <catalog>``. See :ref:`Cluster lensing profiles`.

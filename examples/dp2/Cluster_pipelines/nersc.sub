@@ -1,0 +1,15 @@
+#!/bin/bash
+#SBATCH -A m1727
+#SBATCH -C cpu
+#SBATCH --qos=regular
+#SBATCH --time=02:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=64
+#SBATCH --cpus-per-task=2
+# Run one of the DP2 cluster pipelines from the TXPipe directory, e.g.
+#     sbatch examples/dp2/Cluster_pipelines/nersc.sub anacal
+# (or rubin_metadetect, desc_metadetect). resume: true in the pipeline
+# files skips the finished stages when it is run again.
+module load python
+conda activate ./conda
+ceci examples/dp2/Cluster_pipelines/$1/pipeline.yml
