@@ -1,0 +1,96 @@
+# Calibrated reduced tangential shear profiles of DP2 clusters, with the
+# DESC scalar metadetect (v1.1) catalog. The source sample and its SOM bins in each sheared
+# version are made as in examples/dp2/desc_metadetect/analysis_desc_metadetect_1.1.yml.
+# From the TXPipe directory at NERSC:
+#     sbatch examples/dp2/Cluster_pipelines/nersc.sub desc_metadetect
+
+stages:
+  - name: TXDP2DESCSelection                # cuts of the source sample, in each version
+    nprocess: 64
+  - name: PZGenerateSOMInformerSubsample  # sources to train the SOM on
+    nprocess: 64
+  - name: PZSOMInformer
+    classname: SOMPZInformer
+    module_name: rail.estimation.algos.sompz
+    threads_per_process: 16
+    aliases:
+      model: deep_model
+      input_data: sub_selected_shear_data
+  - name: PZAssignSpectroGalaxiesToCells
+    classname: SOMPZEstimatorDeep
+    module_name: rail.estimation.algos.sompz
+    aliases:
+      assignment: assignment_som_deepspec_estimator
+      data: input_spec_data
+  - name: PZRedshiftsForCells
+    classname: SOMPZPzc
+    nprocess: 1
+    module_name: rail.estimation.algos.sompz
+    aliases:
+      cell_deep_spec_data: assignment_som_deepspec_estimator
+      spec_data: input_spec_data
+      pz_c: pz_c_som_pzc_stage
+# the SOM bin of each object in each version of the catalog
+{% for variant in ["ns", "1p", "1m"] %}
+  - name: PZAssignGalaxiesToCells_{{ variant }}
+    classname: SOMPZEstimatorDeep
+    nprocess: 64
+    threads_per_process: 2
+    module_name: rail.estimation.algos.sompz
+    aliases:
+      data: shear_catalog
+      assignment: assignment_som_deepdeep_estimator_{{ variant }}
+  - name: PZTomographyAndNZ_{{ variant }}
+    classname: SOMPZ_tomobin_and_nz_onesom
+    nprocess: 1
+    module_name: rail.estimation.algos.sompz
+    aliases:
+      spec_data: input_spec_data
+      cell_deep_spec_data: assignment_som_deepspec_estimator
+      balrog_data: shear_catalog
+      cell_deep_balrog_data: assignment_som_deepdeep_estimator_{{ variant }}
+      pz_c: pz_c_som_pzc_stage
+      tomo_bins_wide: tomo_bins_wide_{{ variant }}
+      bhat_for_wide_data: bhat_for_wide_data_{{ variant }}
+      nz: shear_photoz_stack_{{ variant }}
+{% endfor %}
+  - name: PZCollateRailAssignmentsScalarMetadetect  # the bins of all the versions in one file
+  - name: CLClusterBinningRedshiftRichness  # cluster stacks in redshift and richness
+  - name: CLClusterSourceSelect             # background sources of each cluster, in each version
+    nprocess: 64
+  - name: CLClusterShearCalibrator          # shear response of each stack
+  - name: CLClusterEnsembleProfiles         # calibrated stacked profiles, with CLMM
+  - name: CLClusterSACC                     # profiles and counts in a SACC file
+
+modules: >
+    txpipe
+    txpipe.extensions
+
+python_paths: []
+
+output_dir: data/dp2/clusters/desc_metadetect
+
+launcher:
+    name: mini
+    interval: 3.0
+
+site:
+    name: nersc-interactive
+
+config: examples/dp2/Cluster_pipelines/desc_metadetect/config.yml
+
+inputs:
+    shear_catalog:
+        id: 147
+    input_spec_data:
+        id: 333
+    cluster_catalog:
+        id: 327                     # external_0723_x_dp2_clusters 0.1.0
+    fiducial_cosmology: data/fiducial_cosmology.yml
+    # the reduced shear profiles need no photo-z
+    source_photoz_pdfs: none
+
+resume: true
+log_dir: data/dp2/clusters/desc_metadetect/logs
+pipeline_log: data/dp2/clusters/desc_metadetect/log.txt
+registry: {}
