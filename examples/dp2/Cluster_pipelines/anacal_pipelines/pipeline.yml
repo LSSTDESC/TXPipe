@@ -1,0 +1,62 @@
+# DP2 cluster weak lensing with the AnaCal shear catalogue: shear selection and
+# calibration, cluster binning, cluster-source pairs of the catalogue and of its
+# sheared versions (with their own mean_z), the shear response of each stack and
+# radial bin (CLClusterShearCalibrator) and the profiles calibrated with it
+# (CLClusterEnsembleProfiles, shear_calibration: cluster_stack).
+# Same structure as Kabelo's pipeline-dp2-CL-rubin-nersc.yml for metadetect.
+# From the TXPipe directory:
+#     sbatch examples/dp2/Cluster_pipelines/anacal_pipelines/pipeline.sub
+
+site:
+    name: nersc-interactive
+
+launcher:
+    name: mini
+    interval: 3.0
+
+modules: >
+    txpipe
+    txpipe.extensions
+
+python_paths: []
+
+stages:
+  - name: TXCutShearCatalog        # keep the objects inside the mask
+    nprocess: 64
+    aliases:
+      shear_catalog: full_shear_catalog
+      cut_shear_catalog: shear_catalog
+  - name: TXAnacalSelection        # non-redshift cuts, baseline and +-gamma variants
+    nprocess: 64
+  - name: TXSimpleRedshiftSourceTomography   # source bin from mean_z and its variants
+    nprocess: 64
+  - name: TXComputeShearCalibrationAnacal    # AnaCal response of the whole source sample: not read by the
+                                             # cluster stages, only the reference line of plot_response.ipynb
+    nprocess: 64
+  - name: CLClusterBinningRedshiftRichness
+    nprocess: 1
+  - name: CLClusterSourceSelect    # pairs of the catalogue and of each sheared version
+    nprocess: 1
+  - name: CLClusterShearCalibrator # R of each stack, and of each radial bin with radial_calibration
+    nprocess: 1
+  - name: CLClusterEnsembleProfiles
+    nprocess: 1
+
+output_dir: /pscratch/sd/e/edujb/dp2/outputs/anacal
+config: ./examples/dp2/Cluster_pipelines/anacal_pipelines/config.yml
+
+inputs:
+    full_shear_catalog:
+        id: 315                    # txpipe_dp2_shear_catalog_anacal_full 0.2.0
+    mask:
+        id: 324                    # txpipe_dp2_anacal_mask_wide 0.1.0, already a TXPipe mask
+    cluster_catalog:
+        id: 327                    # external_0723_x_dp2_clusters 0.1.0
+    # the redshifts are the mean_z of the shear catalogue
+    source_photoz_pdfs: none
+    fiducial_cosmology: ./data/fiducial_cosmology.yml
+
+registry: {}
+resume: true
+log_dir: /pscratch/sd/e/edujb/dp2/outputs/anacal/logs
+pipeline_log: /pscratch/sd/e/edujb/dp2/outputs/anacal/log_CL_pipeline.txt
