@@ -40,6 +40,11 @@ class TXDeltaSigma(PipelineStage):
         "n_jackknife": StageParameter(
             int, 0, msg="Number of jackknife regions to use for error estimation, 0 means no jackknife"
         ),
+        "jackknife_distance_threshold": StageParameter(
+            float, 1.0,
+            msg="Angular linking length in degrees that dsigma's DBSCAN uses to find continuous fields "
+                "before placing jackknife regions",
+        ),
         "subsample": StageParameter(
             float, 0.0, msg="If set to non-zero, randomly subsample this fraction of the all the data sets for testing."
         ),
@@ -136,7 +141,10 @@ class TXDeltaSigma(PipelineStage):
             # fast bit so hopefully this is quite fast.
             njack = self.config["n_jackknife"]
             if njack > 0:
-                centers = dsigma.jackknife.compute_jackknife_fields(lens_table, njack)
+                centers = dsigma.jackknife.compute_jackknife_fields(
+                    lens_table, njack,
+                    distance_threshold=self.config["jackknife_distance_threshold"],
+                )
                 dsigma.jackknife.compute_jackknife_fields(randoms_table, centers)
 
                 # Get the covariance
