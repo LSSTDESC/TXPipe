@@ -260,6 +260,7 @@ def make_real_space_plot(corr, obs_data, obs_theory, fig=None):
                     label=obs["name"],
                     capsize=5,
                 )
+
                 a.set_xscale("log")
 
         for theory in obs_theory:
@@ -426,6 +427,36 @@ def extract_observables_plot_data(data, label):
                     obs[(t, i, j)] = res
     return obs
 
+def detection_statistics(y, cov):
+    from scipy.stats import chi2 as chi2_dist, norm
+
+    y = np.asarray(y)
+    n = y.size
+    chi2 = float(y @ np.linalg.solve(cov, y))
+    p = float(chi2_dist.sf(chi2, n))
+    return {
+        "n_data": int(n),
+        "chi2_null": chi2,
+        "p_value": p,
+        "sigma": float(norm.isf(p)),          # inf if p underflows to 0
+        "snr": float(np.sqrt(max(chi2 - n, 0.0))),
+    }
+
+
+def compute_detection_statistics(sacc_data):
+    """Per-bin-pair and total detection statistics for each data type."""
+    results = {}
+    cov_full = sacc_data.covariance.dense
+    for t in sacc_data.get_data_types():
+        ind = sacc_data.indices(t)
+        entry = {"total": detection_statistics(sacc_data.mean[ind], cov_full[np.ix_(ind, ind)])}
+        for b1, b2 in sacc_data.get_tracer_combinations(t):
+            ind_ij = sacc_data.indices(t, (b1, b2))
+            entry[f"{b1}-{b2}"] = detection_statistics(
+                sacc_data.mean[ind_ij], cov_full[np.ix_(ind_ij, ind_ij)]
+            )
+        results[t] = entry
+    return results
 
 """
 This whole function below can be removed now since it is not used anymore. 

@@ -1,5 +1,5 @@
 from ..base_stage import PipelineStage
-from ..data_types import SACCFile, PNGFile
+from ..data_types import SACCFile, PNGFile, YamlFile
 import numpy as np
 import os
 from ceci.config import StageParameter
@@ -23,6 +23,7 @@ class TXTwoPointPlots(PipelineStage):
         ("shearDensity_xi", PNGFile),
         ("density_xi", PNGFile),
         ("shearDensity_xi_x", PNGFile),
+        ("twopoint_detection_stats", YamlFile)
     ]
 
     config_options = {
@@ -44,6 +45,9 @@ class TXTwoPointPlots(PipelineStage):
         s = sacc.Sacc.load_fits(filename)
         nbin_source, nbin_lens = self.read_nbin(s)
 
+        if s.has_covariance():
+            self.write_detection_stats(s)
+        
         outputs = {
             "galaxy_density_xi": self.open_output("density_xi", figsize=(3.5 * nbin_lens, 3 * nbin_lens), wrapper=True),
             "galaxy_shearDensity_xi_t": self.open_output(
@@ -113,6 +117,19 @@ class TXTwoPointPlots(PipelineStage):
         nbin_lens = max(len(lens_tracers), 1)
 
         return nbin_source, nbin_lens
+
+    def write_detection_stats(self, s):
+        import yaml
+        from ..plotting.correlations import compute_detection_statistics
+
+        stats = compute_detection_statistics(s)
+        with open(self.get_output("twopoint_detection_stats"), "w") as f:
+            yaml.safe_dump(stats, f, sort_keys=False)
+
+        # also a short summary in the stage log
+        for t, entry in stats.items():
+            tot = entry["total"]
+            print(f"{t}: chi2={tot['chi2_null']:.1f}/{tot['n_data']:.1f}, {tot['sigma']:.1f} sigma"")
 
 
 class TXTwoPointPlotsFourier(PipelineStage):
