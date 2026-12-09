@@ -129,7 +129,7 @@ class TXTwoPointPlots(PipelineStage):
         # also a short summary in the stage log
         for t, entry in stats.items():
             tot = entry["total"]
-            print(f"{t}: chi2={tot['chi2_null']:.1f}/{tot['n_data']:.1f}, {tot['sigma']:.1f} sigma"")
+            print(f"{t}: chi2={tot['chi2_null']:.1f}/{tot['n_data']:.1f}, {tot['sigma']:.1f} sigma")
 
 
 class TXTwoPointPlotsFourier(PipelineStage):
