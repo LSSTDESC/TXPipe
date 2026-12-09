@@ -290,7 +290,7 @@ class TXIngestDESI(PipelineStage):
             gb_.create_dataset("z", data=g["z"][:][sel], dtype=np.float64)
             gb_.create_dataset("w_sys", data=h_w["lens_weight"][:][sel], dtype=np.float64)
         
-        if bin_lens > 1:
+        if nbin_lens > 1:
             sel = h_w["bin"][:] >= 0
             gb_ = gb.create_group("bin_all")
             gb_.create_dataset("ra", data=g["ra"][:][sel], dtype=np.float64)
