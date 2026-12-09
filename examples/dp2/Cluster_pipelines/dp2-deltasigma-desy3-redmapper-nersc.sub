@@ -1,0 +1,17 @@
+#!/bin/bash
+#SBATCH -A m1727
+#SBATCH -C cpu
+#SBATCH --qos=regular
+#SBATCH --time=24:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=2
+#SBATCH --cpus-per-task=60
+### DES Y3 redMaPPer x DES Y3 shear Delta Sigma (dsigma) pipeline. From the TXPipe directory:
+###     sbatch examples/dp2/Cluster_pipelines/dp2-deltasigma-desy3-redmapper-nersc.sub
+### Run make_desy3_redmapper_inputs.py first (see the pipeline header).
+### qos=regular gives a full node: ceci only recognises full-node core counts, and on a shared
+### allocation it assumes 32 cores, so TXDeltaSigma (12 x 10 threads) would be refused.
+
+module load python
+conda activate ./conda
+ceci examples/dp2/Cluster_pipelines/pipeline-dp2-CL-deltasigma-desy3-redmapper-nersc.yml

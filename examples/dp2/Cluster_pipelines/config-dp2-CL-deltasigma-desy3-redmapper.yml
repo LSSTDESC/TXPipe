@@ -1,0 +1,55 @@
+# Config for pipeline-dp2-CL-deltasigma-desy3-redmapper-nersc.yml: DES Y3 redMaPPer x DES Y3 shear.
+# Cluster and randoms sections follow config-dp2-CL-deltasigma.yml, with the DES Y1/Y3 richness bins.
+
+global:
+    chunk_rows: 1000000
+
+CLIngestClusterCSV: {}   # the column-name defaults match dp2_cluster_overlap_jul23.csv
+
+# 3 z x 4 lambda = 12 lens bins, all non-empty (smallest: z 0.6-0.8, lambda 60-300, 155 clusters)
+CLClusterBinningRedshiftRichness:
+    zedge: [0.2, 0.4]
+    richedge: [20., 30., 45.]
+
+#    zedge: [0.2, 0.4, 0.6, 0.8]
+#    richedge: [20., 30., 45., 60., 300.]
+CLClusterLensCatalog: {}
+
+# ---------------- randoms ----------------
+
+CLClusterRandoms:
+    randoms_per_cluster: 10         # ~200k randoms over the DES Y3 shear footprint
+    richness_cutoff: 0.0            # no extra cut: the binning stage applies the same richness edges to clusters and randoms
+    seed: 43
+
+CLClusterBinningRedshiftRichnessRandoms:
+    name: CLClusterBinningRedshiftRichnessRandoms   # instance name for the classname copy
+    zedge: [0.2, 0.4]     # must match CLClusterBinningRedshiftRichness
+    richedge: [20., 30., 45.]
+
+# ---------------- Delta Sigma around clusters ----------------
+
+# The sacc tracers are lens_k; the lens_k -> (zbin, richbin) mapping is in the zbin/richbin
+# attrs of lens/bin_k in binned_lens_catalog.hdf5.
+TXDeltaSigma:
+    source_bins: [3]          # DES Y3 bin 0 (z < ~0.36) is mostly in front of the z = 0.2-0.8 clusters
+    lens_bins: [0, 1]   # explicit: CLClusterLensCatalog writes no lens/bin_all
+    photoz: true                    # use the DES Y3 n(z), not per-object z
+    r_min: 0.2                      # Mpc/h
+    r_max: 10.0
+    nbins: 11                       # logspace edges -> 10 radial bins
+    source_cat_w_col: w             # DES Y3 binned shear catalog weight column
+    lens_cat_w_col: weight          # unit weights from CLClusterLensCatalog
+    n_jobs: 60                      # = threads_per_process in the pipeline file
+    n_jackknife: 50                 # bin_1 (z 0.2-0.4, lambda 30-45) has 1605 clusters, ~30 per region
+    jackknife_distance_threshold: 5.0   # deg; DBSCAN linking length. 1 deg (dsigma default) splits the
+                                        # sparse clusters into 35-300 fake fields; 5 deg gives 1 per bin
+
+TXDeltaSigmaPlots:
+    show_theory: false              # TXDeltaSigmaTheory is a galaxy HOD model, not run here
+
+TXPhotozPlotSource:
+    name: TXPhotozPlotSource
+
+TXPhotozPlotLens:
+    name: TXPhotozPlotLens

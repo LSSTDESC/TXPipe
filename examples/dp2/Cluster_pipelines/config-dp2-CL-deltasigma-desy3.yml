@@ -1,0 +1,22 @@
+# Config for pipeline-dp2-CL-deltasigma-desy3-nersc.yml: DP2 clusters x DES Y3 shear.
+# The cluster settings are copied from config-dp2-CL-deltasigma.yml; only the source side changes.
+
+# The sacc tracers are lens_k; the lens_k -> (zbin, richbin) mapping is in the zbin/richbin
+# attrs of lens/bin_k in the DP2 binned_lens_catalog.hdf5.
+TXDeltaSigma:
+    source_bins: [1, 2, 3]          # DES Y3 bin 0 (z < ~0.36) is mostly in front of the z = 0.2-0.8 clusters
+    lens_bins: [0, 1, 2]            # explicit: CLClusterLensCatalog writes no lens/bin_all
+    photoz: true                    # use the DES Y3 n(z), not per-object z
+    r_min: 0.2                      # Mpc/h
+    r_max: 10.0
+    nbins: 11                       # logspace edges -> 10 radial bins
+    source_cat_w_col: w             # DES Y3 binned shear catalog weight column
+    lens_cat_w_col: weight          # unit weights from CLClusterLensCatalog
+    n_jobs: 14                      # = threads_per_process in the pipeline file
+    n_jackknife: 20                 # must not exceed the linked lenses per field
+
+TXDeltaSigmaPlots:
+    show_theory: false              # TXDeltaSigmaTheory is a galaxy HOD model, not run here
+
+TXPhotozPlotSource:
+    name: TXPhotozPlotSource

@@ -1,0 +1,64 @@
+# DP2 cluster Delta Sigma with the DES Y3 shear catalog: the measurement steps of
+# pipeline-dp2-CL-deltasigma-rubin-nersc.yml, with the Rubin DP2 shear swapped for the DES Y3
+# binned shear + n(z) used in examples/desi_dr1_stage3/pipeline.yml.
+#   lenses + randoms: reused from the DP2 Delta Sigma run (binned_lens_catalog, lens_photoz_stack,
+#                     binned_random_catalog, random_cats in /pscratch/sd/y/yyzhang/dp2/outputs_ds/rubin),
+#                     so the cluster bins and randoms are identical to the Rubin measurement.
+#                     lens_k -> (zbin, richbin) is in the zbin/richbin attrs of lens/bin_k.
+#   shear:            DES Y3 metacal, binned (registry desy3_binned_shear_catalog, 4 bins) and
+#                     its n(z) (desy3_shear_photoz_stack).
+#   measurement:      TXDeltaSigma per (DES source bin 1-3, cluster bin 0-2).
+# CAVEAT: only ~11% of the DP2 footprint is inside the DES Y3 shear mask, while 766/1122 (68%) of
+# the clusters are. The DP2 randoms are uniform over the whole DP2 footprint, so the boost factor
+# (always applied, txpipe/delta_sigma.py:130) is normalised by the number of lenses/randoms and is
+# likely inflated by ~0.68/0.11 ~ 6x. Check the boost "b" and "ds_raw" in delta_sigma.sacc.
+# From the TXPipe directory, submit with
+#     sbatch examples/dp2/Cluster_pipelines/dp2-deltasigma-desy3-nersc.sub
+
+site:
+    name: nersc-interactive
+
+launcher:
+    name: mini
+    interval: 3.0
+
+modules: txpipe
+
+python_paths: []
+
+stages:
+  - name: TXDeltaSigma
+    nprocess: 9                    # one rank per (source, lens) pair: 3 x 3
+    threads_per_process: 14
+  - name: TXDeltaSigmaPlots
+  - name: TXPhotozPlotSource       # Plot the DES Y3 source n(z)
+    classname: TXPhotozPlot
+    aliases:
+        photoz_stack: shear_photoz_stack
+        nz_plot: nz_source
+
+output_dir: /pscratch/sd/y/yyzhang/dp2/outputs_ds/desy3
+config: ./examples/dp2/Cluster_pipelines/config-dp2-CL-deltasigma-desy3.yml
+
+inputs:
+    # DES Y3 shear, from the DESC data registry (same as examples/desi_dr1_stage3/pipeline.yml)
+    binned_shear_catalog:
+        name: desy3_binned_shear_catalog
+    shear_photoz_stack:
+        name: desy3_shear_photoz_stack
+    # clusters and cluster randoms from the DP2 run (pipeline-dp2-CL-deltasigma-rubin-nersc.yml)
+    binned_lens_catalog: /pscratch/sd/y/yyzhang/dp2/outputs_ds/rubin/binned_lens_catalog.hdf5
+    lens_photoz_stack: /pscratch/sd/y/yyzhang/dp2/outputs_ds/rubin/lens_photoz_stack.hdf5
+    binned_random_catalog: /pscratch/sd/y/yyzhang/dp2/outputs_ds/rubin/binned_random_catalog.hdf5
+    random_cats: /pscratch/sd/y/yyzhang/dp2/outputs_ds/rubin/random_cats.hdf5
+    fiducial_cosmology: data/fiducial_cosmology.yml
+    # TXDeltaSigmaPlots only reads this when show_theory is true
+    delta_sigma_theory: none
+
+registry:
+    owner_type: project
+    owner: wlss-dp2-desi-delta-sigma
+
+resume: true
+log_dir: /pscratch/sd/y/yyzhang/dp2/outputs_ds/desy3/logs
+pipeline_log: /pscratch/sd/y/yyzhang/dp2/outputs_ds/desy3/log_CL_deltasigma_desy3_pipeline.txt

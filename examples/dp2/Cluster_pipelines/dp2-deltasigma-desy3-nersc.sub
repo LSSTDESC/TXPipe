@@ -1,0 +1,17 @@
+#!/bin/bash
+#SBATCH -A m1727
+#SBATCH -C cpu
+#SBATCH --qos=regular
+#SBATCH --time=00:30:00
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=64
+#SBATCH --cpus-per-task=2
+# DP2 cluster Delta Sigma (dsigma) pipeline for the DES Y3 shear catalog. From the TXPipe directory:
+#     sbatch examples/dp2/Cluster_pipelines/dp2-deltasigma-desy3-nersc.sub
+# Reuses the DP2 cluster lens/random catalogs from the rubin Delta Sigma run (see the pipeline header).
+# qos=regular gives a full node: ceci only recognises full-node core counts, and on a shared
+# allocation it assumes 32 cores, so TXDeltaSigma (9 x 14 threads) would be refused.
+
+module load python
+conda activate ./conda
+ceci examples/dp2/Cluster_pipelines/pipeline-dp2-CL-deltasigma-desy3-nersc.yml
