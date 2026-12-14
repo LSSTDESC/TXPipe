@@ -201,6 +201,7 @@ Two-Point:
     stages:
         - TXJackknifeCenters
         - TXJackknifeCentersSource
+        - TXJackknifeCentersMask
         - TXTwoPointFourier
         - TXTwoPointFourierCatalog
         - TXTwoPoint
