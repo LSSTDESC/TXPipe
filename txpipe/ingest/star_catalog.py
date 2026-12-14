@@ -73,7 +73,13 @@ class TXIngestStarCatalog(PipelineStage):
         ]
 
         hats_path = self.config["hats_path"]
-        cuts = [(f"{band_name}_calib_psf_reserved", "==", True)]
+        # Let's keep both the reserved and used stars.
+        # Apparently in these pyarrow filters the nesting of the lists
+        # gives you AND vs OR. Hopefully this version should be OR.
+        cuts = [
+            [(f"{band_name}_calib_psf_reserved", "==", True)],
+            [(f"{band_name}_calib_psf_used", "==", True)],
+        ]
         catalog = lsdb.open_catalog(hats_path, columns=columns, filters=cuts)
 
         return catalog
@@ -119,6 +125,17 @@ class TXIngestStarCatalog(PipelineStage):
                 for name in result_table.columns:
                     if name.startswith(prefix):
                         band[name.removeprefix(prefix)] = result_table[name]
+
+                # Some aliases. The one just called "moments" is measured
+                # directly on the image. The one called "psf" is from the
+                # model PSF
+                band["measured_g1"] = band["moments_g1"]
+                band["measured_g2"] = band["moments_g2"]
+                band["measured_T"] = band["moments_trace"]
+                band["model_g1"] = band["moments_psf_g1"]
+                band["model_g2"] = band["moments_psf_g2"]
+                band["model_T"] = band["moments_psf_trace"]
+
 
         # Close cluster
         client.close()
