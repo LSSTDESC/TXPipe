@@ -418,10 +418,10 @@ Images are used for both quality diagnostics and plots of measured summary stati
     - Ratio of C_ell lensing power spectrum to fiducial theory prediction
   * - depth_map
     - Map of estimated n (default 5) sigma depth in a selected band
-  * - e1_psf_residual_hist
-    - Histogram of PSF residuals in e1
-  * - e2_psf_residual_hist
-    - Histogram of PSF residuals in e2
+  * - g1_psf_residual_hist
+    - Histogram of PSF residuals in g1 (or e1)
+  * - g2_psf_residual_hist
+    - Histogram of PSF residuals in g2 (or e2)
   * - flag_map
     - Map of counts of flagged objects
   * - g1_hist

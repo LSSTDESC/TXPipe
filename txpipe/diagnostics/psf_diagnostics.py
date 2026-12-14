@@ -34,7 +34,8 @@ class TXPSFDiagnostics(PipelineStage):
         ("star_psf_stats", YamlFile),
     ]
     config_options = {
-        "bands": StageParameter(list, default=["r", "i", "z"], msg="Bands to use in histograms. If empty, assume a single star group")
+        "bands": StageParameter(list, default=[], msg="Bands to use in histograms. The empty default means no bands, just one star group."),
+        "chunk_rows": StageParameter(int, default=100_000, msg="Number of rows to read at once."),
     }
 
     def run(self):
@@ -43,147 +44,172 @@ class TXPSFDiagnostics(PipelineStage):
 
         matplotlib.use("agg")
 
-        bands = list(self.config["bands"])
-        if bands:
-            groups [f"stars/{b}" for b in bands]
-        else:
-            groups = ["stars"]
-
+        groups, labels, shape_name = self.choose_star_groups()
         nband = len(groups)
 
         # Make plotters - in each case we supply the function to make
-        # the thing we want to histogram, the name, label, and range
+        # the thing we want to histogram, the name, label, and range.
+        # The data passed to the functions always uses g1/g2 names, whatever
+        # the names in the input file
+        edges = np.linspace(-0.1, 0.1, 51)
         plotters = [
-            self.plot_histogram(
+            PSFHistogramPlotter(
                 lambda d: (d["measured_g1"] - d["model_g1"]),
                 "g1_psf_residual",
-                "$g_{1}-g_{1,psf}$",
-                np.linspace(-0.1, 0.1, 51),
-                nband,
+                f"${shape_name}_{{1}}-{shape_name}_{{1,psf}}$",
+                edges,
+                labels,
             ),
-            self.plot_histogram(
+            PSFHistogramPlotter(
                 lambda d: (d["measured_g2"] - d["model_g2"]),
                 "g2_psf_residual",
-                "$g_{2}-g_{2,psf}$",
-                np.linspace(-0.1, 0.1, 51),
-                nband,
+                f"${shape_name}_{{2}}-{shape_name}_{{2,psf}}$",
+                edges,
+                labels,
             ),
-            self.plot_histogram(
-                lambda d: (d["measured_T"] - d["model_T"]) / d["measured_T"],
+            PSFHistogramPlotter(
+                lambda d: (d["measured_T"] - d["model_T"]) / d["model_T"],
                 "T_frac_psf_residual",
-                "$(T-T{psf})/T{psf}$",
-                np.linspace(-0.1, 0.1, 51),
-                nband,                
+                "$(T-T_{psf})/T_{psf}$",
+                edges,
+                labels,
             ),
         ]
 
-        # Start off each of the plotters.  This will make them all run up to the
-        # first yield statement, then pause and wait for the first chunk of data
-        for plotter in plotters:
-            print(plotter)
-            plotter.send(None)
-
-        # Create an iterator for reading through the input data.
-        # This method automatically splits up data among the processes,
-        # so the plotters should handle this.
-        chunk_rows = 10000
+        # Columns to read, in the input file's naming scheme
+        chunk_rows = self.config["chunk_rows"]
         star_cols = [
-            "measured_g1",
-            "model_g1",
-            "measured_g2",
-            "model_g2",
+            f"measured_{shape_name}1",
+            f"model_{shape_name}1",
+            f"measured_{shape_name}2",
+            f"model_{shape_name}2",
             "measured_T",
             "model_T",
             "calib_psf_used",
             "calib_psf_reserved",
         ]
 
-        iter_star = self.iterate_hdf("star_catalog", "stars/r", star_cols, chunk_rows)
+        # Loop through each band in turn, and through the chunks of data
+        # within it. iterate_hdf splits the chunks among the processes;
+        # the plotters combine them again at the end.
+        for i, group in enumerate(groups):
+            for start, end, data in self.iterate_hdf("star_catalog", group, star_cols, chunk_rows):
+                print(f"Rank {self.rank} read {group} data {start} - {end}")
+                # Standardize on g1/g2 names for the plotter functions
+                for c in ["measured", "model"]:
+                    for j in [1, 2]:
+                        data[f"{c}_g{j}"] = data[f"{c}_{shape_name}{j}"]
+                data["star_type"] = load_star_type(data)
+                for plotter in plotters:
+                    plotter.add_data(i, data)
 
-        # Now loop through each chunk of input data, one at a time.
-        # Each time we get a new segment of data, which goes to all the plotters
-        for ((start, end, data),) in zip(iter_star):
-            print(f"Read data {start} - {end}")
-            data["star_type"] = load_star_type(data)
-            # This causes each data = yield statement in each plotter to
-            # be given this data chunk as the variable data.
-            # data.update(data2)
-            # data.update(data3)
-            for plotter in plotters:
-                plotter.send(data)
-        
-        # Tell all the plotters to finish, collect together results from the different
-        # processors, and make their final plots.  Plotters need to respond
-        # to the None input and
+        # Collect the results from all the processes. This must be
+        # called on every process, but only the root gets the results
+        # and makes the plots.
         results = {}
         for plotter in plotters:
-            try:
-                plotter.send(None)
-            except StopIteration as err:
-                # This feels like some cruel abuse because I don't
-                # really understand how co-routines should be used.
-                results.update(err.value)
+            plotter.collect(self.comm)
+            if self.rank == 0:
+                plotter.plot(self)
+                results.update(plotter.summary())
 
         # save all counts, means, and sigmas to yaml file
-        with self.open_output("star_psf_stats", wrapper=True) as f:
-            f.write(results)
+        if self.rank == 0:
+            with self.open_output("star_psf_stats", wrapper=True) as f:
+                f.write(results)
 
-    def plot_histogram(self, function, output_name, xlabel, edges, bands):
-        import matplotlib.pyplot as plt
+    def choose_star_groups(self):
+        """
+        Work out which HDF5 groups to read star data from, and whether
+        the shape columns are called e1/e2 or g1/g2.
+
+        Older star catalogs have a single "stars" group; newer ones have
+        one sub-group per band, "stars/{band}".
+        """
+        bands = list(self.config["bands"])
+        if bands:
+            groups = [f"stars/{b}" for b in bands]
+            labels = bands
+        else:
+            # This is the default, and suited to older data files.
+            # For DP2 we should specify bands.
+            groups = ["stars"]
+            labels = [""]
+
+        with self.open_input("star_catalog") as f:
+            g = f[groups[0]]
+            if "measured_g1" in g:
+                shape_name = "g"
+            elif "measured_e1" in g:
+                shape_name = "e"
+            else:
+                raise ValueError(f"Could not find measured_g1 or measured_e1 in star catalog group {groups[0]}")
+
+        return groups, labels, shape_name
+
+
+class PSFHistogramPlotter:
+    """
+    Accumulate histograms and mean/variance statistics of a quantity derived
+    from the star catalog, split by band and star type, then plot them.
+    """
+
+    def __init__(self, function, output_name, xlabel, edges, labels):
         from parallel_statistics import ParallelHistogram, ParallelMeanVariance
 
-        print(f"Plotting {output_name}")
-        counts = {}
-        stats = {}
+        self.function = function
+        self.output_name = output_name
+        self.xlabel = xlabel
+        self.edges = edges
+        self.labels = labels
+        nband = len(labels)
+        self.counters = [{s: ParallelHistogram(edges) for s in STAR_TYPES} for _ in range(nband)]
+        self.stats = [ParallelMeanVariance(len(STAR_TYPES)) for _ in range(nband)]
 
-        for band in bands:
-            counters = {s: ParallelHistogram(edges) for s in STAR_TYPES}
-            stats = ParallelMeanVariance(len(STAR_TYPES))
+    def add_data(self, band_index, data):
+        # Get the specific quantity to plot from the full data set
+        value = self.function(data)
+        counters = self.counters[band_index]
+        stats = self.stats[band_index]
 
-            while True:
-                data = yield
+        for s in STAR_TYPES:
+            d = value[data["star_type"] == s]
+            # There are some NaNs in here which are presumably
+            # not propagated to PSF estimation anyway
+            d = d[np.isfinite(d)]
+            counters[s].add_data(d)
+            stats.add_data(s, d)
 
-                if data is None:
-                    break
+    def collect(self, comm):
+        # Sum up results from all processes. Only the root process
+        # gets the complete results.
+        self.counts = [{s: counters[s].collect(comm) for s in STAR_TYPES} for counters in self.counters]
+        self.collected_stats = [stats.collect(comm) for stats in self.stats]
 
-                # Get the specific quantity to plot
-                # from the full data set
-                value = function(data)
-
-                for s in STAR_TYPES:
-                    r = data["star_type"] == s
-                    # build up histogram
-                    d = value[r]
-                    counters[s].add_data(d)
-                    # Also record data for mean and variance calculation
-                    # There are some NaNs in here which are presumably
-                    # not propagated to PSF estimation anyway
-                    stats.add_data(s, d[np.isfinite(d)])
-            counts[band] = {}
-            for s in STAR_TYPES:
-                counts[band][s] = counters[s].collect(self.comm)
-            n, mu, sigma2 = stats.collect(self.comm)
-            stats[band] = (n, mu, sigma2)
-
-        fig = self.open_output(output_name + "_hist", wrapper=True, figsize=(4 * len(bands), 5 * len(STAR_TYPES)))
-        axes = fig.file.subplots(len(STAR_TYPES), len(bands), figsize=())
+    def plot(self, stage):
+        nband = len(self.labels)
+        nrow = len(STAR_TYPES)
+        fig = stage.open_output(self.output_name + "_hist", wrapper=True, figsize=(4 * nband, 4 * nrow))
+        axes = fig.file.subplots(nrow, nband, squeeze=False)
         for i, s in enumerate(STAR_TYPES):
-            for j, b in enumerate(bands):
+            for j, label in enumerate(self.labels):
                 ax = axes[i, j]
-                manual_step_histogram(edges, counts[s][b], ax=ax, color=STAR_COLORS[s], label=STAR_TYPE_NAMES[s])
-                ax.set_title(b + " " + STAR_TYPE_NAMES[s])
-                ax.set_xlabel(xlabel)
+                manual_step_histogram(self.edges, self.counts[j][s], ax=ax, color=STAR_COLORS[s])
+                ax.set_title(f"{label} {STAR_TYPE_NAMES[s]}".strip())
+                ax.set_xlabel(self.xlabel)
                 ax.set_ylabel(r"$N_{stars}$")
+        fig.file.tight_layout()
         fig.close()
 
+    def summary(self):
         results = {}
-        for s in STAR_TYPES:
-            for b in bands:
+        for label, (n, mu, sigma2) in zip(self.labels, self.collected_stats):
+            prefix = f"{label}_" if label else ""
+            for s in STAR_TYPES:
                 name = STAR_TYPE_NAMES[s]
-                results[f"{b}_{output_name}_{name}_n"] = int(n[s])
-                results[f"{b}_{output_name}_{name}_mu"] = float(mu[s])
-                results[f"{b}_{output_name}_{name}_std"] = float(sigma2[s] ** 0.5)
-
+                results[f"{prefix}{self.output_name}_{name}_n"] = int(n[s])
+                results[f"{prefix}{self.output_name}_{name}_mu"] = float(mu[s])
+                results[f"{prefix}{self.output_name}_{name}_std"] = float(sigma2[s] ** 0.5)
         return results
 
 
