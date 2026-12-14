@@ -24,8 +24,12 @@ modules: >
 python_paths: []
 config: examples/dp2/star_catalog/star_catalog_config.yml
 inputs:
-    star_catalog_full:
+    shear_mask_wide:
         id: 366
+    shear_mask_deep:
+        id: 363
+    shear_mask_full:
+        id: 361
 resume: restart
 log_dir: data/dp2/star_catalog/logs
 pipeline_log: data/dp2/star_catalog/ingest_log.txt
