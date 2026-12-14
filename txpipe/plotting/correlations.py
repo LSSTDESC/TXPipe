@@ -439,7 +439,7 @@ def detection_statistics(y, cov):
         "chi2_null": chi2,
         "p_value": p,
         "sigma": float(norm.isf(p)),          # inf if p underflows to 0
-        "snr": float(np.sqrt(max(chi2 - n, 0.0))),
+        "snr": float(np.sqrt(chi2)),
     }
 
 
