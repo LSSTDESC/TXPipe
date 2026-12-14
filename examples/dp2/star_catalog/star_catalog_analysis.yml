@@ -8,7 +8,7 @@ stages:
       mask: shear_mask_{{field}}
       cut_catalog: star_catalog_{{field}}
   - name: TXJackknifeCentersMask_{{field}}
-    classname: TXCutCatalog
+    classname: TXJackknifeCentersMask
     aliases:
       mask: shear_mask_{{field}}
       patch_centers: patch_centers_{{field}}
@@ -16,10 +16,12 @@ stages:
   - name: TXRoweStatistics_{{field}}
     classname: TXRoweStatistics
     aliases:
-        rowe134: rowe134_{{field}}
-        rowe25: rowe25_{{field}}
-        rowe0: rowe0_{{field}}
-        rowe_stats: rowe_stats_{{field}}
+      star_catalog: star_catalog_{{field}}
+      patch_centers: patch_centers_{{field}}
+      rowe134: rowe134_{{field}}
+      rowe25: rowe25_{{field}}
+      rowe0: rowe0_{{field}}
+      rowe_stats: rowe_stats_{{field}}
 {% endfor %}
 
 output_dir: data/dp2/star_catalog/output
