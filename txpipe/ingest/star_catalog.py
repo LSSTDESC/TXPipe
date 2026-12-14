@@ -20,8 +20,8 @@ class TXIngestStarCatalog(PipelineStage):
 
     config_options = {
         "bands": StageParameter(list, ["r", "i", "z"], msg="Bands to get for catalog."),
-        "hats_path": str,
-        "num_lsdb_daskwokers": int
+        "hats_path": StageParameter(str, required=True, msg="Path to Hierarchical Adaptive Tiling Scheme catalog"),
+        "num_lsdb_daskwokers": StageParameter(int, required=True, msg="Number of LSDB Dask workers"),
     }
 
     def get_star_catalog(self, band_name):
@@ -129,6 +129,8 @@ class TXIngestStarCatalog(PipelineStage):
                 # Some aliases. The one just called "moments" is measured
                 # directly on the image. The one called "psf" is from the
                 # model PSF
+                band["ra"] = band["coord_ra"]
+                band["dec"] = band["coord_dec"]
                 band["measured_g1"] = band["moments_g1"]
                 band["measured_g2"] = band["moments_g2"]
                 band["measured_T"] = band["moments_trace"]

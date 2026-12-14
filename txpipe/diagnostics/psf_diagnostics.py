@@ -94,7 +94,7 @@ class TXPSFDiagnostics(PipelineStage):
         # the plotters combine them again at the end.
         for i, group in enumerate(groups):
             for start, end, data in self.iterate_hdf("star_catalog", group, star_cols, chunk_rows):
-                print(f"Rank {self.rank} read {group} data {start} - {end}")
+                print(f"Rank {self.rank} read {group} data {start:,} - {end:,}")
                 # Standardize on g1/g2 names for the plotter functions
                 for c in ["measured", "model"]:
                     for j in [1, 2]:

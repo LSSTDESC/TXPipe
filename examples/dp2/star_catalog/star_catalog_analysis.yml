@@ -1,0 +1,32 @@
+stages:
+{% for field in ["wide", "deep", "full"] %}
+  - name: TXCutStarCatalog_{{field}}
+    classname: TXCutCatalog
+    nprocess: 64
+    aliases:
+      catalog: full_star_catalog
+      mask: shear_mask_{{field}}
+      cut_catalog: star_catalog_{{field}}
+{% endfor %}
+
+output_dir: data/dp2/star_catalog/output
+
+launcher:
+    name: mini
+    interval: 1.0
+
+site:
+    name: nersc-interactive
+
+modules: >
+    txpipe
+
+python_paths: []
+config: examples/dp2/star_catalog/star_catalog_config.yml
+inputs:
+    star_catalog_full:
+        id: 366
+resume: restart
+log_dir: data/dp2/star_catalog/logs
+pipeline_log: data/dp2/star_catalog/ingest_log.txt
+registry: {}

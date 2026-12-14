@@ -4,3 +4,12 @@ TXIngestStarCatalog:
 
 TXPSFDiagnostics:
       bands: ["r", "i", "z"]
+
+TXCutStarCatalog_wide:
+      catalog_groups: ["stars/r", "stars/i", "stars/z"]
+
+TXCutStarCatalog_deep:
+      catalog_groups: ["stars/r", "stars/i", "stars/z"]
+
+TXCutStarCatalog_full:
+      catalog_groups: ["stars/r", "stars/i", "stars/z"]
