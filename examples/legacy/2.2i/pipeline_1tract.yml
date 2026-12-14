@@ -57,6 +57,7 @@ stages:
   - name: TXGammaTStars
   - name: TXBrighterFatterPlot
   - name: TXRoweStatistics
+  - name: TXRoweStatisticsPlots
   - name: TXPSFDiagnostics
 
 output_dir: data/legacy/2.2i/2.2i-single-tract/outputs

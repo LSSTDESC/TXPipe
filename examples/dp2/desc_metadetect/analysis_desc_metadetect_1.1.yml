@@ -101,8 +101,9 @@ stages:
   # - name: TXFlagMaps
   # - name: TXSimpleMaskSource       # combine maps to make a simple mask
   # - name: TXSourceNoiseMaps      # Compute shear noise using rotations
-  # - name: TXRoweStatistics       # Compute and plot Rowe statistics
+  # - name: TXRoweStatistics       # Compute Rowe statistics
   #   threads_per_process: 2
+  # - name: TXRoweStatisticsPlots   # Plot Rowe statistics
   # - name: TXGalaxyStarShear      # Compute and plot the star-galaxy shear cross-correlation
   # - name: PZRealizationsPlotSource     # Plot n(z) realizations
   #   classname: PZRealizationsPlot

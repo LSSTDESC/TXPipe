@@ -874,7 +874,9 @@ class TXTauStatistics(PipelineStage):
 
 class TXRoweStatistics(PipelineStage):
     """
-    Compute and plot PSF Rowe statistics
+    Compute PSF Rowe statistics
+
+    The results are plotted by TXRoweStatisticsPlots.
 
     People sometimes think that these statistics are called the Rho statistics,
     because we usually use that letter for them.  Not so.  They are named after
@@ -886,9 +888,6 @@ class TXRoweStatistics(PipelineStage):
     parallel = False
     inputs = [("star_catalog", HDFFile), ("patch_centers", TextFile)]
     outputs = [
-        ("rowe134", PNGFile),
-        ("rowe25", PNGFile),
-        ("rowe0", PNGFile),
         ("rowe_stats", HDFFile),
     ]
 
@@ -911,11 +910,6 @@ class TXRoweStatistics(PipelineStage):
     }
 
     def run(self):
-        import treecorr
-        import h5py
-        import matplotlib
-
-        matplotlib.use("agg")
         self.config["num_threads"] = int(os.environ.get("OMP_NUM_THREADS", 1))
 
         groups, labels, shape_name = choose_star_groups(self)
@@ -927,7 +921,6 @@ class TXRoweStatistics(PipelineStage):
             rowe_stats[label] = self.compute_band(group, shape_name)
 
         self.save_stats(rowe_stats)
-        self.rowe_plots(rowe_stats)
 
     def compute_band(self, group, shape_name):
         ra, dec, e_meas, e_mod, de, T_f, star_type = self.load_stars(group, shape_name)
@@ -1030,67 +1023,11 @@ class TXRoweStatistics(PipelineStage):
         corr.process(cat1, cat2)
         return corr.meanr, corr.xip, corr.xim, corr.varxip**0.5, corr.varxim**0.5
 
-    def rowe_plots(self, rowe_stats):
-        # Three figures, each showing a subset of the statistics,
-        # with a row for each star type and a column for each band.
-        import matplotlib.transforms as mtrans
-
-        labels = list(rowe_stats.keys())
-        nband = len(labels)
-        nrow = len(STAR_TYPES)
-
-        # output tag, which statistics to plot, and markers and horizontal
-        # offsets (in inches) for each so they don't overlap
-        figures = [
-            ("rowe0", [0], ["."], [-0.05]),
-            ("rowe134", [1, 3, 4], ["o", "s", "D"], [-0.05, 0.0, 0.05]),
-            ("rowe25", [2, 5], ["o", "s"], [-0.025, 0.025]),
-        ]
-
-        for tag, indices, markers, offsets in figures:
-            f = self.open_output(tag, wrapper=True, figsize=(10 * nband, 6 * nrow))
-            axes = f.file.subplots(nrow, nband, squeeze=False)
-            for k, label in enumerate(labels):
-                for s in STAR_TYPES:
-                    ax = axes[s, k]
-                    ax.set_title(band_title(label, STAR_TYPE_NAMES[s]))
-                    # Star types with no stars are skipped in compute_band
-                    if (indices[0], s) not in rowe_stats[label]:
-                        continue
-                    for i, marker, offset in zip(indices, markers, offsets):
-                        theta, xip, xim, xip_err, xim_err = rowe_stats[label][i, s]
-                        tr = mtrans.offset_copy(ax.transData, f.file, offset, 0, units="inches")
-                        ax.errorbar(
-                            theta,
-                            xip,
-                            xip_err,
-                            fmt=marker,
-                            label=rf"$\rho_{i}+$",
-                            capsize=3,
-                            color="blue",
-                            transform=tr,
-                        )
-                        ax.errorbar(
-                            theta,
-                            xim,
-                            xim_err,
-                            fmt=marker,
-                            label=rf"$\rho_{i}-$",
-                            capsize=3,
-                            color="red",
-                            transform=tr,
-                        )
-                    ax.set_xscale("log")
-                    ax.set_yscale("symlog")
-                    ax.set_xlabel(r"$\theta$")
-                    ax.set_ylabel(r"$\xi(\theta)$")
-                    ax.legend()
-            f.file.tight_layout()
-            f.close()
-
     def save_stats(self, rowe_stats):
         f = self.open_output("rowe_stats")
         g = f.create_group("rowe_statistics")
+        # HDF5 lists groups alphabetically, so save the band order
+        g.attrs["bands"] = list(rowe_stats.keys())
         for label, band_stats in rowe_stats.items():
             b = band_subgroup(g, label)
             for i in 0, 1, 2, 3, 4, 5:
@@ -1107,6 +1044,117 @@ class TXRoweStatistics(PipelineStage):
                     h.create_dataset("xip_err", data=xip_err)
                     h.create_dataset("xim_err", data=xim_err)
         f.close()
+
+
+class TXRoweStatisticsPlots(PipelineStage):
+    """
+    Plot PSF Rowe statistics computed by TXRoweStatistics
+
+    This makes one figure per statistic, with a row for each star type
+    and a column for each band.
+    """
+
+    name = "TXRoweStatisticsPlots"
+    parallel = False
+    inputs = [("rowe_stats", HDFFile)]
+    outputs = [
+        ("rowe0", PNGFile),
+        ("rowe1", PNGFile),
+        ("rowe2", PNGFile),
+        ("rowe3", PNGFile),
+        ("rowe4", PNGFile),
+        ("rowe5", PNGFile),
+    ]
+    config_options = {}
+
+    def run(self):
+        import matplotlib
+
+        matplotlib.use("agg")
+        rowe_stats = self.load_stats()
+        self.rowe_plots(rowe_stats)
+
+    def load_stats(self):
+        rowe_stats = {}
+        with self.open_input("rowe_stats") as f:
+            g = f["rowe_statistics"]
+            # Files with no bands have the statistics directly in this group
+            if any(k.startswith("rowe_") for k in g.keys()):
+                rowe_stats[""] = self.load_band(g)
+            else:
+                # Older files don't record the band order
+                bands = list(g.attrs.get("bands", g.keys()))
+                for label in bands:
+                    rowe_stats[label] = self.load_band(g[label])
+        return rowe_stats
+
+    def load_band(self, g):
+        band_stats = {}
+        for i in range(6):
+            for s in STAR_TYPES:
+                name = f"rowe_{i}_{STAR_TYPE_NAMES[s]}"
+                # Star types with no stars are not saved
+                if name not in g:
+                    continue
+                h = g[name]
+                band_stats[i, s] = (
+                    h["theta"][:],
+                    h["xi_plus"][:],
+                    h["xi_minus"][:],
+                    h["xip_err"][:],
+                    h["xim_err"][:],
+                )
+        return band_stats
+
+    def rowe_plots(self, rowe_stats):
+        # One figure for each statistic, with a row for each star type and a
+        # column for each band. We plot on log axes, so negative values are
+        # flipped and shown with hollow markers.
+        labels = list(rowe_stats.keys())
+        nband = len(labels)
+        nrow = len(STAR_TYPES)
+
+        for i in range(6):
+            f = self.open_output(f"rowe{i}", wrapper=True, figsize=(10 * nband, 6 * nrow))
+            axes = f.file.subplots(nrow, nband, squeeze=False)
+            for k, label in enumerate(labels):
+                for s in STAR_TYPES:
+                    ax = axes[s, k]
+                    ax.set_title(band_title(label, STAR_TYPE_NAMES[s]))
+                    # Star types with no stars are not saved
+                    if (i, s) not in rowe_stats[label]:
+                        continue
+                    theta, xip, xim, xip_err, xim_err = rowe_stats[label][i, s]
+                    for xi, err, sign, color in [(xip, xip_err, "+", "blue"), (xim, xim_err, "-", "red")]:
+                        pos = xi > 0
+                        neg = xi < 0
+                        if pos.any():
+                            ax.errorbar(
+                                theta[pos],
+                                xi[pos],
+                                err[pos],
+                                fmt="o",
+                                label=rf"$\rho_{i}{sign}$",
+                                capsize=3,
+                                color=color,
+                            )
+                        if neg.any():
+                            ax.errorbar(
+                                theta[neg],
+                                -xi[neg],
+                                err[neg],
+                                fmt="o",
+                                capsize=3,
+                                color=color,
+                                markerfacecolor="white",
+                            )
+                    ax.set_xscale("log")
+                    ax.set_yscale("log")
+                    ax.set_xlabel(r"$\theta$")
+                    ax.set_ylabel(r"$\xi(\theta)$")
+                    ax.legend()
+            f.file.tight_layout()
+            f.close()
 
 
 class TXGalaxyStarShear(PipelineStage):

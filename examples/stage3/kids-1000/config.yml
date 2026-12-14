@@ -36,7 +36,7 @@ global:
 # TXGammaTFieldCenters # Compute and plot gamma_t around center points
 # TXGammaTStars  # Compute and plot gamma_t around bright stars
 # TXGammaTRandoms      # Compute and plot gamma_t around randoms
-# TXRoweStatistics     # Compute and plot Rowe statistics
+# TXRoweStatistics     # Compute Rowe statistics
 # TXGalaxyStarDensity  # Compute and plot the star-galaxy density cross-correlation
 # TXGalaxyStarShear    # Compute and plot the star-galaxy shear cross-correlation
 # TXPSFDiagnostics     # Compute and plots other PSF diagnostics

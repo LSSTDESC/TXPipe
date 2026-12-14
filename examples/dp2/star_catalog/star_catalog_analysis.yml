@@ -18,10 +18,17 @@ stages:
     aliases:
       star_catalog: star_catalog_{{field}}
       patch_centers: patch_centers_{{field}}
-      rowe134: rowe134_{{field}}
-      rowe25: rowe25_{{field}}
-      rowe0: rowe0_{{field}}
       rowe_stats: rowe_stats_{{field}}
+  - name: TXRoweStatisticsPlots_{{field}}
+    classname: TXRoweStatisticsPlots
+    aliases:
+      rowe_stats: rowe_stats_{{field}}
+      rowe0: rowe0_{{field}}
+      rowe1: rowe1_{{field}}
+      rowe2: rowe2_{{field}}
+      rowe3: rowe3_{{field}}
+      rowe4: rowe4_{{field}}
+      rowe5: rowe5_{{field}}
 {% endfor %}
 
 output_dir: data/dp2/star_catalog/output

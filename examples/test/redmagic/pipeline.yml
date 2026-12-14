@@ -52,8 +52,9 @@ stages:
     threads_per_process: 2
   - name: TXGammaTStars       # Compute and plot gamma_t around dim stars
     threads_per_process: 2
-  - name: TXRoweStatistics       # Compute and plot Rowe statistics
+  - name: TXRoweStatistics       # Compute Rowe statistics
     threads_per_process: 2
+  - name: TXRoweStatisticsPlots   # Plot Rowe statistics
   - name: TXPSFDiagnostics       # Compute and plots other PSF diagnostics
   - name: TXBrighterFatterPlot   # Make plots tracking the brighter-fatter effect
   - name: TXSourceNoiseMaps

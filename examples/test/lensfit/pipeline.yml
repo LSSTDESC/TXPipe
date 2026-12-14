@@ -74,6 +74,7 @@ stages:
     threads_per_process: 2
   - name: TXRoweStatistics
     threads_per_process: 2
+  - name: TXRoweStatisticsPlots
   - name: TXGalaxyStarDensity
   - name: TXGalaxyStarShear
   - name: TXPSFDiagnostics

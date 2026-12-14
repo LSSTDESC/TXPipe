@@ -91,8 +91,9 @@ stages:
     threads_per_process: 2
   - name: TXGammaTRandoms        # Compute and plot gamma_t around randoms
     threads_per_process: 2
-  - name: TXRoweStatistics       # Compute and plot Rowe statistics
+  - name: TXRoweStatistics       # Compute Rowe statistics
     threads_per_process: 2
+  - name: TXRoweStatisticsPlots   # Plot Rowe statistics
   - name: TXGalaxyStarDensity    # Compute and plot the star-galaxy density cross-correlation
   - name: TXGalaxyStarShear      # Compute and plot the star-galaxy shear cross-correlation
   - name: TXPSFDiagnostics       # Compute and plots other PSF diagnostics
