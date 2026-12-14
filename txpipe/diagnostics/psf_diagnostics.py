@@ -16,6 +16,58 @@ STAR_TYPE_NAMES = ["PSF-used", "PSF-reserved"]
 STAR_COLORS = ["blue", "orange", "green"]
 
 
+def choose_star_groups(stage):
+    """
+    Work out which HDF5 groups to read star data from, and whether
+    the shape columns are called e1/e2 or g1/g2.
+
+    Older star catalogs have a single "stars" group; newer ones have
+    one sub-group per band, "stars/{band}", which are selected with
+    the stage's "bands" option.
+
+    Returns
+    -------
+    groups: list of str
+        HDF5 group names to read from
+    labels: list of str
+        Band names for each group, or [""] if there are no bands
+    shape_name: str
+        "e" or "g", the prefix for the shape columns
+    """
+    bands = list(stage.config["bands"])
+    if bands:
+        groups = [f"stars/{b}" for b in bands]
+        labels = bands
+    else:
+        # This is the default, and suited to older data files.
+        # For DP2 we should specify bands.
+        groups = ["stars"]
+        labels = [""]
+
+    with stage.open_input("star_catalog") as f:
+        g = f[groups[0]]
+        if "measured_g1" in g:
+            shape_name = "g"
+        elif "measured_e1" in g:
+            shape_name = "e"
+        else:
+            raise ValueError(f"Could not find measured_g1 or measured_e1 in star catalog group {groups[0]}")
+
+    return groups, labels, shape_name
+
+
+def band_subgroup(parent, label):
+    """
+    Get the HDF5 group to save results for one band in. If there are no
+    bands (label is "") then we use the parent group, as in older files.
+    """
+    return parent.create_group(label) if label else parent
+
+
+def band_title(label, title):
+    return f"{label} {title}".strip()
+
+
 class TXPSFDiagnostics(PipelineStage):
     """
     Make histograms of PSF values
@@ -34,7 +86,11 @@ class TXPSFDiagnostics(PipelineStage):
         ("star_psf_stats", YamlFile),
     ]
     config_options = {
-        "bands": StageParameter(list, default=[], msg="Bands to use in histograms. The empty default means no bands, just one star group."),
+        "bands": StageParameter(
+            list,
+            default=[],
+            msg="Bands to analyze, each read from a stars/{band} group. Empty means a single stars group.",
+        ),
         "chunk_rows": StageParameter(int, default=100_000, msg="Number of rows to read at once."),
     }
 
@@ -44,8 +100,7 @@ class TXPSFDiagnostics(PipelineStage):
 
         matplotlib.use("agg")
 
-        groups, labels, shape_name = self.choose_star_groups()
-        nband = len(groups)
+        groups, labels, shape_name = choose_star_groups(self)
 
         # Make plotters - in each case we supply the function to make
         # the thing we want to histogram, the name, label, and range.
@@ -117,35 +172,6 @@ class TXPSFDiagnostics(PipelineStage):
         if self.rank == 0:
             with self.open_output("star_psf_stats", wrapper=True) as f:
                 f.write(results)
-
-    def choose_star_groups(self):
-        """
-        Work out which HDF5 groups to read star data from, and whether
-        the shape columns are called e1/e2 or g1/g2.
-
-        Older star catalogs have a single "stars" group; newer ones have
-        one sub-group per band, "stars/{band}".
-        """
-        bands = list(self.config["bands"])
-        if bands:
-            groups = [f"stars/{b}" for b in bands]
-            labels = bands
-        else:
-            # This is the default, and suited to older data files.
-            # For DP2 we should specify bands.
-            groups = ["stars"]
-            labels = [""]
-
-        with self.open_input("star_catalog") as f:
-            g = f[groups[0]]
-            if "measured_g1" in g:
-                shape_name = "g"
-            elif "measured_e1" in g:
-                shape_name = "e"
-            else:
-                raise ValueError(f"Could not find measured_g1 or measured_e1 in star catalog group {groups[0]}")
-
-        return groups, labels, shape_name
 
 
 class PSFHistogramPlotter:
@@ -221,7 +247,10 @@ class TXPSFMomentCorr(PipelineStage):
     name = "TXPSFMomentCorr"
     parallel = False
     inputs = [("star_catalog", HDFFile)]
-    outputs = [("moments_stats", HDFFile)]
+    outputs = [
+        ("moments", PNGFile),
+        ("moments_stats", HDFFile),
+    ]
 
     config_options = {
         "min_sep": StageParameter(float, default=0.5, msg="Minimum separation in arcmin."),
@@ -230,6 +259,11 @@ class TXPSFMomentCorr(PipelineStage):
         "bin_slop": StageParameter(float, default=0.01, msg="Bin slop for treecorr."),
         "sep_units": StageParameter(str, default="arcmin", msg="Separation units."),
         "subtract_mean": StageParameter(bool, default=False, msg="Subtract mean from data."),
+        "bands": StageParameter(
+            list,
+            default=[],
+            msg="Bands to analyze, each read from a stars/{band} group. Empty means a single stars group.",
+        ),
     }
 
     def run(self):
@@ -241,8 +275,20 @@ class TXPSFMomentCorr(PipelineStage):
 
         matplotlib.use("agg")
 
+        groups, labels, shape_name = choose_star_groups(self)
+
+        # Dictionary of results for each band
+        moments_stats = {}
+        for group, label in zip(groups, labels):
+            print(f"Computing moment correlations for stars in {group}")
+            moments_stats[label] = self.compute_band(group, shape_name)
+
+        self.save_stats(moments_stats)
+        self.moment_plots(moments_stats)
+
+    def compute_band(self, group, shape_name):
         # Load the star catalog
-        ra, dec, e_meas, e_mod, de, moment4_meas, moment4_mod, dmoment4, star_type = self.load_stars()
+        ra, dec, e_meas, e_mod, de, moment4_meas, moment4_mod, dmoment4, star_type = self.load_stars(group, shape_name)
 
         moments_stats = {}
         for t in STAR_TYPES:
@@ -257,18 +303,17 @@ class TXPSFMomentCorr(PipelineStage):
             moments_stats[7, t] = self.compute_momentcorr(7, s, ra, dec, de, de)
             moments_stats[8, t] = self.compute_momentcorr(8, s, ra, dec, de, dmoment4)
             moments_stats[9, t] = self.compute_momentcorr(9, s, ra, dec, dmoment4, dmoment4)
+        return moments_stats
 
-        self.save_stats(moments_stats)
-
-    def load_stars(self):
+    def load_stars(self, group, shape_name):
         with self.open_input("star_catalog") as f:
-            g = f["stars"]
+            g = f[group]
             ra = g["ra"][:]
             dec = g["dec"][:]
-            e1meas = g["measured_e1"][:]
-            e2meas = g["measured_e2"][:]
-            e1mod = g["model_e1"][:]
-            e2mod = g["model_e2"][:]
+            e1meas = g[f"measured_{shape_name}1"][:]
+            e2meas = g[f"measured_{shape_name}2"][:]
+            e1mod = g[f"model_{shape_name}1"][:]
+            e2mod = g[f"model_{shape_name}2"][:]
             e1meas_moment4 = g["measured_moment4_e1"][:]
             e2meas_moment4 = g["measured_moment4_e2"][:]
             e1mod_moment4 = g["model_moment4_e1"][:]
@@ -317,47 +362,50 @@ class TXPSFMomentCorr(PipelineStage):
         corr.process(cat1, cat2)
         return corr.meanr, corr.xip, corr.varxip**0.5
 
-    def moment_plots(self, rowe_stats):
-        # First plot - stats 1,3,4
-        import matplotlib.pyplot as plt
-        import matplotlib.transforms as mtrans
+    def moment_plots(self, moments_stats):
+        # Plot statistic 0 for each star type (rows) and band (columns)
+        labels = list(moments_stats.keys())
+        nband = len(labels)
+        nrow = len(STAR_TYPES)
 
-        f = self.open_output("moments", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
+        f = self.open_output("moments", wrapper=True, figsize=(10 * nband, 6 * nrow))
+        axes = f.file.subplots(nrow, nband, squeeze=False)
 
-        for s in STAR_TYPES:
-            ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
-
-            for j, i in enumerate([0]):
-                theta, xi, err = rowe_stats[i, s]
-                tr = mtrans.offset_copy(ax.transData, f.file, 0.05 * (j - 1), 0, units="inches")
-                plt.errorbar(
-                    theta,
-                    abs(xi),
-                    err,
-                    fmt=".",
-                    label=rf"$\rho_{i}$",
-                    capsize=3,
-                    # transform=tr,
-                )
-            plt.xscale("log")
-            plt.yscale("log")
-            plt.xlabel(r"$\theta$")
-            plt.ylabel(r"$\xi_+(\theta)$")
-            plt.legend()
-            plt.title(STAR_TYPE_NAMES[s])
+        for k, label in enumerate(labels):
+            for s in STAR_TYPES:
+                ax = axes[s, k]
+                for i in [0]:
+                    theta, xi, err = moments_stats[label][i, s]
+                    ax.errorbar(
+                        theta,
+                        abs(xi),
+                        err,
+                        fmt=".",
+                        label=rf"$\rho_{i}$",
+                        capsize=3,
+                    )
+                ax.set_xscale("log")
+                ax.set_yscale("log")
+                ax.set_xlabel(r"$\theta$")
+                ax.set_ylabel(r"$\xi_+(\theta)$")
+                ax.legend()
+                ax.set_title(band_title(label, STAR_TYPE_NAMES[s]))
+        f.file.tight_layout()
         f.close()
 
     def save_stats(self, moments_stats):
         f = self.open_output("moments_stats")
         g = f.create_group("moment_statistics")
-        for i in range(0, 10):
-            for s in STAR_TYPES:
-                theta, xi, err = moments_stats[i, s]
-                name = STAR_TYPE_NAMES[s]
-                h = g.create_group(f"moment4_{i}_{name}")
-                h.create_dataset("theta", data=theta)
-                h.create_dataset("xi_plus", data=xi)
-                h.create_dataset("xi_err", data=err)
+        for label, band_stats in moments_stats.items():
+            b = band_subgroup(g, label)
+            for i in range(0, 10):
+                for s in STAR_TYPES:
+                    theta, xi, err = band_stats[i, s]
+                    name = STAR_TYPE_NAMES[s]
+                    h = b.create_group(f"moment4_{i}_{name}")
+                    h.create_dataset("theta", data=theta)
+                    h.create_dataset("xi_plus", data=xi)
+                    h.create_dataset("xi_err", data=err)
         f.close()
 
 
@@ -392,10 +440,14 @@ class TXTauStatistics(PipelineStage):
         "psf_size_units": StageParameter(str, default="sigma", msg="Units for PSF size."),
         "subtract_mean": StageParameter(bool, default=False, msg="Subtract mean from data."),
         "dec_cut": StageParameter(bool, default=True, msg="Affects KiDS-1000 only."),
-        "star_type": StageParameter(str, default="PSF-reserved", msg="Star type to use."),
         "cov_method": StageParameter(str, default="bootstrap", msg="Covariance method."),
         "flip_g2": StageParameter(bool, default=False, msg="Flip g2 sign."),
         "tomographic": StageParameter(bool, default=True, msg="Use tomographic bins."),
+        "bands": StageParameter(
+            list,
+            default=[],
+            msg="Bands to analyze, each read from a stars/{band} group. Empty means a single stars group.",
+        ),
     }
 
     def run(self):
@@ -406,38 +458,52 @@ class TXTauStatistics(PipelineStage):
 
         matplotlib.use("agg")
 
+        groups, labels, shape_name = choose_star_groups(self)
+
+        # Dictionaries of results for each band. We do the bands one at
+        # a time so that only one band's stars are in memory at once.
+        tau_stats = {}
+        p_bestfits = {}
+        for group, label in zip(groups, labels):
+            print(f"Computing tau statistics for stars in {group}")
+            tau_stats[label], p_bestfits[label] = self.compute_band(group, label, shape_name)
+
+        # Save tau stats in a h5 file
+        self.save_tau_stats(tau_stats, p_bestfits)
+
+        # Save tau plots
+        self.tau_plots(tau_stats)
+
+    def compute_band(self, group, label, shape_name):
+        # Results for each star type
         tau_stats = {}
         p_bestfits = {}
 
         # Load star properties
-        ra, dec, e_psf, e_mod, de_psf, T_f, star_type = self.load_stars()
+        ra, dec, e_psf, e_mod, de_psf, T_f, star_type = self.load_stars(group, shape_name)
 
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
+        # Skip any star types with no stars in this band.
+        # TXRoweStatistics does the same.
+        star_types = [s for s in STAR_TYPES if np.any(star_type == s)]
 
-            # Load precomputed Rowe stats
-            rowe_stats = self.load_rowe(s)
-
-            # set ranges for mcmc
-            ranges = {}
-            ranges["alpha"] = [-1000.00, 1000.00]
-            ranges["beta"] = [-1000.00, 1000.00]
-            ranges["eta"] = [-1000.00, 1000.00]
-
+        # Load precomputed Rowe stats
+        rowe_stats = {s: self.load_rowe(s, label) for s in star_types}
+        for s in star_types:
             tau_stats[s] = {}
             p_bestfits[s] = {}
-            # Load galaxies
-            if self.config["tomographic"]:
-                with self.open_input("binned_shear_catalog") as f:
-                    nzbin = list(range(f["shear"].attrs["nbin_source"])) + ["all"]
-            else:
-                nzbin = ["all"]
-            print(nzbin)
-            for n in nzbin:
-                gal_ra, gal_dec, gal_g1, gal_g2, gal_weight = self.load_galaxies(n)
-                gal_g = np.array((gal_g1, gal_g2))
-                print(f"computing tau stats for bin {n}")
+
+        # set ranges for mcmc
+        ranges = {}
+        ranges["alpha"] = [-1000.00, 1000.00]
+        ranges["beta"] = [-1000.00, 1000.00]
+        ranges["eta"] = [-1000.00, 1000.00]
+
+        for n in self.galaxy_bins():
+            # Load galaxies once for all the star types
+            gal_ra, gal_dec, gal_g1, gal_g2, gal_weight = self.load_galaxies(n)
+            gal_g = np.array((gal_g1, gal_g2))
+            for s in star_types:
+                print(f"computing tau stats for bin {n} with {STAR_TYPE_NAMES[s]} stars")
                 # Joint tau 0-2-5 data vector and cov
                 # tau_stats contains [ang, tau0, tau2, tau5, cov]
                 tau_stats[s][f"bin_{n}"] = self.compute_all_tau(
@@ -445,26 +511,37 @@ class TXTauStatistics(PipelineStage):
                 )
 
                 # Run simple mcmc to find best-fit values for alpha,beta,eta
-                p_bestfits[s][f"bin_{n}"] = self.sample(tau_stats[s][f"bin_{n}"], rowe_stats, ranges)
-        # Save tau stats in a h5 file
-        self.save_tau_stats(tau_stats, p_bestfits)
+                p_bestfits[s][f"bin_{n}"] = self.sample(tau_stats[s][f"bin_{n}"], rowe_stats[s], ranges)
 
-        # Save tau plots
-        self.tau_plots(tau_stats)
+        return tau_stats, p_bestfits
 
-    def load_rowe(self, s):
-        f = self.open_input("rowe_stats")
+    def galaxy_bins(self):
+        if self.config["tomographic"]:
+            with self.open_input("binned_shear_catalog") as f:
+                return list(range(f["shear"].attrs["nbin_source"])) + ["all"]
+        else:
+            return ["all"]
+
+    def load_rowe(self, s, label):
         rowe_stats = {}
 
-        for i in 0, 1, 2, 3, 4, 5:
-            name = STAR_TYPE_NAMES[s]
-            theta = f["rowe_statistics"][f"rowe_{i}_{name}"]["theta"][:]
-            xi_plus = f["rowe_statistics"][f"rowe_{i}_{name}"]["xi_plus"][:]
-            xi_minus = f["rowe_statistics"][f"rowe_{i}_{name}"]["xi_minus"][:]
-            xip_err = f["rowe_statistics"][f"rowe_{i}_{name}"]["xip_err"][:]
-            xim_err = f["rowe_statistics"][f"rowe_{i}_{name}"]["xim_err"][:]
+        with self.open_input("rowe_stats") as f:
+            # Rowe stats for each band are in a sub-group,
+            # if there are bands.
+            g = f["rowe_statistics"]
+            if label:
+                g = g[label]
 
-            rowe_stats[i] = theta, xi_plus, xi_minus, xip_err, xim_err
+            for i in 0, 1, 2, 3, 4, 5:
+                name = STAR_TYPE_NAMES[s]
+                h = g[f"rowe_{i}_{name}"]
+                theta = h["theta"][:]
+                xi_plus = h["xi_plus"][:]
+                xi_minus = h["xi_minus"][:]
+                xip_err = h["xip_err"][:]
+                xim_err = h["xim_err"][:]
+
+                rowe_stats[i] = theta, xi_plus, xi_minus, xip_err, xim_err
 
         return rowe_stats
 
@@ -644,16 +721,18 @@ class TXTauStatistics(PipelineStage):
         tau_stats: (dict) dictionary containing theta,tau0,tau2,tau5 and cov
         """
         f = self.open_output("tau_stats")
-        g = f.create_group("tau_statistics")
+        top_group = f.create_group("tau_statistics")
 
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
-            if self.config["tomographic"]:
-                with self.open_input("binned_shear_catalog") as h:
-                    nbin = list(range(h["shear"].attrs["nbin_source"])) + ["all"]
-            else:
-                nbin = ["all"]
+        for label in tau_stats:
+            g = band_subgroup(top_group, label)
+            self.save_band_tau_stats(g, tau_stats[label], p_bestfits[label])
+
+        f.close()
+
+    def save_band_tau_stats(self, g, tau_stats, p_bestfits):
+        nbin = self.galaxy_bins()
+        # Star types with no stars are skipped in compute_band
+        for s in tau_stats:
             for n in nbin:
                 theta, tau0p, tau0m, tau2p, tau2m, tau5p, tau5m, cov = tau_stats[s][f"bin_{n}"]
                 name = STAR_TYPE_NAMES[s]
@@ -679,17 +758,15 @@ class TXTauStatistics(PipelineStage):
                 h.create_dataset("eta", data=p_bestfits[s][f"bin_{n}"]["eta"]["median"])
                 h.create_dataset("eta_err", data=eta_err)
 
-        f.close()
-
-    def load_stars(self):
+    def load_stars(self, group, shape_name):
         with self.open_input("star_catalog") as f:
-            g = f["stars"]
+            g = f[group]
             ra = g["ra"][:]
             dec = g["dec"][:]
-            e1meas = g["measured_e1"][:]
-            e2meas = g["measured_e2"][:]
-            e1mod = g["model_e1"][:]
-            e2mod = g["model_e2"][:]
+            e1meas = g[f"measured_{shape_name}1"][:]
+            e2meas = g[f"measured_{shape_name}2"][:]
+            e1mod = g[f"model_{shape_name}1"][:]
+            e2mod = g[f"model_{shape_name}2"][:]
             if self.config["flip_g2"]:
                 e2meas *= -1
                 e2mod *= -1
@@ -730,7 +807,7 @@ class TXTauStatistics(PipelineStage):
 
         if self.config["subtract_mean"]:
             g1 = g1 - np.average(g1, weights=w)
-            g2 = g2 - np.average(g1, weights=w)
+            g2 = g2 - np.average(g2, weights=w)
 
         if self.config["flip_g2"]:
             g2 *= -1
@@ -738,60 +815,61 @@ class TXTauStatistics(PipelineStage):
         return ra, dec, g1, g2, w
 
     def tau_plots(self, tau_stats):
-        # Plot non-tomographic stats 1,3,4
-        import matplotlib.pyplot as plt
-        import matplotlib.transforms as mtrans
+        # Plot non-tomographic stats 0, 2, 5, one figure for each, with
+        # a row for each star type and a column for each band
+        labels = list(tau_stats.keys())
+        nband = len(labels)
+        nrow = len(STAR_TYPES)
 
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
+        for i in [0, 2, 5]:
+            f = self.open_output(f"tau{i}", wrapper=True, figsize=(10 * nband, 6 * nrow))
+            axes = f.file.subplots(nrow, nband, squeeze=False)
 
-            theta, tau0p, tau0m, tau2p, tau2m, tau5p, tau5m, cov = tau_stats[s]["bin_all"]
-            nb = len(theta)
-            taus = {"0p": tau0p, "0m": tau0m, "2p": tau2p, "2m": tau2m, "5p": tau5p, "5m": tau5m}
-            errs = {
-                "0p": np.diag(cov[0 * nb : 1 * nb, 0 * nb : 1 * nb]) ** 0.5,
-                "0m": np.diag(cov[1 * nb : 2 * nb, 1 * nb : 2 * nb]) ** 0.5,
-                "2p": np.diag(cov[2 * nb : 3 * nb, 2 * nb : 3 * nb]) ** 0.5,
-                "2m": np.diag(cov[3 * nb : 4 * nb, 3 * nb : 4 * nb]) ** 0.5,
-                "5p": np.diag(cov[4 * nb : 5 * nb, 4 * nb : 5 * nb]) ** 0.5,
-                "5m": np.diag(cov[5 * nb : 6 * nb, 5 * nb : 6 * nb]) ** 0.5,
-            }
+            for k, label in enumerate(labels):
+                for s in STAR_TYPES:
+                    ax = axes[s, k]
+                    ax.set_title(band_title(label, "Non-tomographic " + STAR_TYPE_NAMES[s]))
+                    # Star types with no stars are skipped in compute_band
+                    if s not in tau_stats[label]:
+                        continue
+                    self.plot_tau(ax, i, tau_stats[label][s]["bin_all"])
 
-            for j, i in enumerate([0, 2, 5]):
-                f = self.open_output(f"tau{i}", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
-                ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
+            f.file.tight_layout()
+            f.close()
 
-                tr = mtrans.offset_copy(ax.transData, f.file, 0.05 * (j - 1), 0, units="inches")
-                plt.errorbar(
-                    theta,
-                    taus[f"{i}p"],
-                    errs[f"{i}p"],
-                    fmt=".",
-                    label=rf"$\tau_{i}+$",
-                    capsize=3,
-                    color="blue",
-                    transform=tr,
-                )
-                plt.errorbar(
-                    theta,
-                    taus[f"{i}m"],
-                    errs[f"{i}m"],
-                    fmt=".",
-                    label=rf"$\tau_{i}-$",
-                    capsize=3,
-                    color="red",
-                    transform=tr,
-                )
+    def plot_tau(self, ax, i, stats):
+        theta, tau0p, tau0m, tau2p, tau2m, tau5p, tau5m, cov = stats
+        nb = len(theta)
+        taus = {"0p": tau0p, "0m": tau0m, "2p": tau2p, "2m": tau2m, "5p": tau5p, "5m": tau5m}
+        # The covariance is ordered 0p, 0m, 2p, 2m, 5p, 5m
+        errs = {}
+        for m, name in enumerate(taus.keys()):
+            errs[name] = np.diag(cov[m * nb : (m + 1) * nb, m * nb : (m + 1) * nb]) ** 0.5
 
-                plt.xscale("log")
-                plt.yscale("symlog")
-                plt.xlabel(r"$\theta$")
-                plt.ylabel(rf"$\tau_{i}(\theta)$")
-                plt.legend()
-                plt.title("Non-tomographic" + STAR_TYPE_NAMES[s])
+        ax.errorbar(
+            theta,
+            taus[f"{i}p"],
+            errs[f"{i}p"],
+            fmt=".",
+            label=rf"$\tau_{i}+$",
+            capsize=3,
+            color="blue",
+        )
+        ax.errorbar(
+            theta,
+            taus[f"{i}m"],
+            errs[f"{i}m"],
+            fmt=".",
+            label=rf"$\tau_{i}-$",
+            capsize=3,
+            color="red",
+        )
 
-                f.close()
+        ax.set_xscale("log")
+        ax.set_yscale("symlog")
+        ax.set_xlabel(r"$\theta$")
+        ax.set_ylabel(rf"$\tau_{i}(\theta)$")
+        ax.legend()
 
 
 class TXRoweStatistics(PipelineStage):
@@ -823,9 +901,13 @@ class TXRoweStatistics(PipelineStage):
         "psf_size_units": StageParameter(str, default="sigma", msg="Units for PSF size."),
         "definition": StageParameter(str, default="des-y1", msg="Definition for Rowe statistics."),
         "subtract_mean": StageParameter(bool, default=False, msg="Subtract mean from data."),
-        "star_type": StageParameter(str, default="PSF-reserved", msg="Star type to use."),
         "var_method": StageParameter(str, default="bootstrap", msg="Variance method."),
         "flip_g2": StageParameter(bool, default=False, msg="Flip g2 sign."),
+        "bands": StageParameter(
+            list,
+            default=[],
+            msg="Bands to analyze, each read from a stars/{band} group. Empty means a single stars group.",
+        ),
     }
 
     def run(self):
@@ -835,7 +917,20 @@ class TXRoweStatistics(PipelineStage):
 
         matplotlib.use("agg")
         self.config["num_threads"] = int(os.environ.get("OMP_NUM_THREADS", 1))
-        ra, dec, e_meas, e_mod, de, T_f, star_type = self.load_stars()
+
+        groups, labels, shape_name = choose_star_groups(self)
+
+        # Dictionary of results for each band
+        rowe_stats = {}
+        for group, label in zip(groups, labels):
+            print(f"Computing Rowe statistics for stars in {group}")
+            rowe_stats[label] = self.compute_band(group, shape_name)
+
+        self.save_stats(rowe_stats)
+        self.rowe_plots(rowe_stats)
+
+    def compute_band(self, group, shape_name):
+        ra, dec, e_meas, e_mod, de, T_f, star_type = self.load_stars(group, shape_name)
         rowe_stats = {}
         for t in STAR_TYPES:
             s = np.where(star_type == t)[0]
@@ -864,18 +959,17 @@ class TXRoweStatistics(PipelineStage):
                 rowe_stats[3, t] = self.compute_rowe(3, s, ra, dec, e_mod * T_f, e_mod * T_f)
                 rowe_stats[4, t] = self.compute_rowe(4, s, ra, dec, de, e_mod * T_f)
                 rowe_stats[5, t] = self.compute_rowe(5, s, ra, dec, e_mod, e_meas * T_f)
-        self.save_stats(rowe_stats)
-        self.rowe_plots(rowe_stats)
+        return rowe_stats
 
-    def load_stars(self):
+    def load_stars(self, group, shape_name):
         with self.open_input("star_catalog") as f:
-            g = f["stars"]
+            g = f[group]
             ra = g["ra"][:]
             dec = g["dec"][:]
-            e1meas = g["measured_e1"][:]
-            e2meas = g["measured_e2"][:]
-            e1mod = g["model_e1"][:]
-            e2mod = g["model_e2"][:]
+            e1meas = g[f"measured_{shape_name}1"][:]
+            e2meas = g[f"measured_{shape_name}2"][:]
+            e1mod = g[f"model_{shape_name}1"][:]
+            e2mod = g[f"model_{shape_name}2"][:]
             if self.config["flip_g2"]:
                 e2meas *= -1
                 e2mod *= -1
@@ -937,136 +1031,81 @@ class TXRoweStatistics(PipelineStage):
         return corr.meanr, corr.xip, corr.xim, corr.varxip**0.5, corr.varxim**0.5
 
     def rowe_plots(self, rowe_stats):
-        # First plot - stats 1,3,4
-        import matplotlib.pyplot as plt
+        # Three figures, each showing a subset of the statistics,
+        # with a row for each star type and a column for each band.
         import matplotlib.transforms as mtrans
 
-        f = self.open_output("rowe0", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
-            ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
+        labels = list(rowe_stats.keys())
+        nband = len(labels)
+        nrow = len(STAR_TYPES)
 
-            for j, i in enumerate([0]):
-                theta, xip, xim, xip_err, xim_err = rowe_stats[i, s]
-                tr = mtrans.offset_copy(ax.transData, f.file, 0.05 * (j - 1), 0, units="inches")
-                plt.errorbar(
-                    theta,
-                    xip,
-                    xip_err,
-                    fmt=".",
-                    label=rf"$\rho_{i}+$",
-                    capsize=3,
-                    color="blue",
-                    transform=tr,
-                )
-                plt.errorbar(
-                    theta,
-                    xim,
-                    xim_err,
-                    fmt=".",
-                    label=rf"$\rho_{i}-$",
-                    capsize=3,
-                    color="blue",
-                    transform=tr,
-                )
-            plt.xscale("log")
-            plt.yscale("symlog")
-            plt.xlabel(r"$\theta$")
-            plt.ylabel(r"$\xi(\theta)$")
-            plt.legend()
-            plt.title(STAR_TYPE_NAMES[s])
-        f.close()
+        # output tag, which statistics to plot, and markers and horizontal
+        # offsets (in inches) for each so they don't overlap
+        figures = [
+            ("rowe0", [0], ["."], [-0.05]),
+            ("rowe134", [1, 3, 4], ["o", "s", "D"], [-0.05, 0.0, 0.05]),
+            ("rowe25", [2, 5], ["o", "s"], [-0.025, 0.025]),
+        ]
 
-        f = self.open_output("rowe134", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
-            ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
-            mkr = ["o", "s", "D"]
-            for j, i in enumerate([1, 3, 4]):
-                theta, xip, xim, xip_err, xim_err = rowe_stats[i, s]
-                tr = mtrans.offset_copy(ax.transData, f.file, 0.05 * (j - 1), 0, units="inches")
-                plt.errorbar(
-                    theta,
-                    xip,
-                    xip_err,
-                    marker=mkr[j],
-                    label=rf"$\rho_{i}+$",
-                    capsize=3,
-                    color="blue",
-                    transform=tr,
-                )
-                plt.errorbar(
-                    theta,
-                    xim,
-                    xim_err,
-                    marker=mkr[j],
-                    label=rf"$\rho_{i}-$",
-                    capsize=3,
-                    color="red",
-                    transform=tr,
-                )
-            plt.xscale("log")
-            plt.yscale("symlog")
-            plt.xlabel(r"$\theta$")
-            plt.ylabel(r"$\xi(\theta)$")
-            plt.legend()
-            plt.title(STAR_TYPE_NAMES[s])
-        f.close()
-
-        f = self.open_output("rowe25", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
-            ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
-            mkr = ["o", "s"]
-            for j, i in enumerate([2, 5]):
-                theta, xip, xim, xip_err, xim_err = rowe_stats[i, s]
-                tr = mtrans.offset_copy(ax.transData, f.file, 0.05 * j - 0.025, 0, units="inches")
-                plt.errorbar(
-                    theta,
-                    xip,
-                    xip_err,
-                    fmt=mkr[j],
-                    label=rf"$\rho_{i}+$",
-                    capsize=3,
-                    color="blue",
-                    transform=tr,
-                )
-                plt.errorbar(
-                    theta,
-                    xim,
-                    xim_err,
-                    fmt=mkr[j],
-                    label=rf"$\rho_{i}-$",
-                    capsize=3,
-                    color="red",
-                    transform=tr,
-                )
-                plt.title(STAR_TYPE_NAMES[s])
-                plt.xscale("log")
-                plt.yscale("symlog")
-                plt.xlabel(r"$\theta$")
-                plt.ylabel(r"$\xi(\theta)$")
-                plt.legend()
-        f.close()
+        for tag, indices, markers, offsets in figures:
+            f = self.open_output(tag, wrapper=True, figsize=(10 * nband, 6 * nrow))
+            axes = f.file.subplots(nrow, nband, squeeze=False)
+            for k, label in enumerate(labels):
+                for s in STAR_TYPES:
+                    ax = axes[s, k]
+                    ax.set_title(band_title(label, STAR_TYPE_NAMES[s]))
+                    # Star types with no stars are skipped in compute_band
+                    if (indices[0], s) not in rowe_stats[label]:
+                        continue
+                    for i, marker, offset in zip(indices, markers, offsets):
+                        theta, xip, xim, xip_err, xim_err = rowe_stats[label][i, s]
+                        tr = mtrans.offset_copy(ax.transData, f.file, offset, 0, units="inches")
+                        ax.errorbar(
+                            theta,
+                            xip,
+                            xip_err,
+                            fmt=marker,
+                            label=rf"$\rho_{i}+$",
+                            capsize=3,
+                            color="blue",
+                            transform=tr,
+                        )
+                        ax.errorbar(
+                            theta,
+                            xim,
+                            xim_err,
+                            fmt=marker,
+                            label=rf"$\rho_{i}-$",
+                            capsize=3,
+                            color="red",
+                            transform=tr,
+                        )
+                    ax.set_xscale("log")
+                    ax.set_yscale("symlog")
+                    ax.set_xlabel(r"$\theta$")
+                    ax.set_ylabel(r"$\xi(\theta)$")
+                    ax.legend()
+            f.file.tight_layout()
+            f.close()
 
     def save_stats(self, rowe_stats):
         f = self.open_output("rowe_stats")
         g = f.create_group("rowe_statistics")
-        for i in 0, 1, 2, 3, 4, 5:
-            for s in STAR_TYPES:
-                if STAR_TYPE_NAMES[s] != self.config.star_type:
-                    continue
-                theta, xip, xim, xip_err, xim_err = rowe_stats[i, s]
-                name = STAR_TYPE_NAMES[s]
-                h = g.create_group(f"rowe_{i}_{name}")
-                h.create_dataset("theta", data=theta)
-                h.create_dataset("xi_plus", data=xip)
-                h.create_dataset("xi_minus", data=xim)
-                h.create_dataset("xip_err", data=xip_err)
-                h.create_dataset("xim_err", data=xim_err)
+        for label, band_stats in rowe_stats.items():
+            b = band_subgroup(g, label)
+            for i in 0, 1, 2, 3, 4, 5:
+                for s in STAR_TYPES:
+                    # Star types with no stars are skipped in compute_band
+                    if (i, s) not in band_stats:
+                        continue
+                    theta, xip, xim, xip_err, xim_err = band_stats[i, s]
+                    name = STAR_TYPE_NAMES[s]
+                    h = b.create_group(f"rowe_{i}_{name}")
+                    h.create_dataset("theta", data=theta)
+                    h.create_dataset("xi_plus", data=xip)
+                    h.create_dataset("xi_minus", data=xim)
+                    h.create_dataset("xip_err", data=xip_err)
+                    h.create_dataset("xim_err", data=xim_err)
         f.close()
 
 
@@ -1102,6 +1141,11 @@ class TXGalaxyStarShear(PipelineStage):
         "shear_catalog_type": StageParameter(str, default="metacal", msg="Shear catalog type."),
         "star_type": StageParameter(str, default="PSF-reserved", msg="Star type to use."),
         "flip_g2": StageParameter(bool, default=False, msg="Flip g2 sign."),
+        "bands": StageParameter(
+            list,
+            default=[],
+            msg="Bands to analyze, each read from a stars/{band} group. Empty means a single stars group.",
+        ),
     }
 
     def run(self):
@@ -1111,34 +1155,43 @@ class TXGalaxyStarShear(PipelineStage):
 
         matplotlib.use("agg")
         self.config["num_threads"] = int(os.environ.get("OMP_NUM_THREADS", 1))
-        ra, dec, e_psf, de_psf, star_type = self.load_stars()
+        groups, labels, shape_name = choose_star_groups(self)
         ra_gal, dec_gal, g1, g2, weight = self.load_galaxies()
 
-        # only use reserved stars for this statistics
+        # Dictionaries of results for each band
         galaxy_star_stats = {}
         star_star_stats = {}
-        for t in STAR_TYPES:
-            s = star_type == t
-            if STAR_TYPE_NAMES[t] != self.config.star_type:
-                continue
-            galaxy_star_stats[1, t] = self.compute_galaxy_star(ra, dec, e_psf, s, ra_gal, dec_gal, g1, g2, weight)
-            galaxy_star_stats[2, t] = self.compute_galaxy_star(ra, dec, de_psf, s, ra_gal, dec_gal, g1, g2, weight)
-            star_star_stats[1, t] = self.compute_star_star(ra, dec, e_psf, s, ra_gal, dec_gal, e_psf, weight)
-            star_star_stats[2, t] = self.compute_star_star(ra, dec, de_psf, s, ra_gal, dec_gal, de_psf, weight)
+        for group, label in zip(groups, labels):
+            print(f"Computing star-shear statistics for stars in {group}")
+            ra, dec, e_psf, de_psf, star_type = self.load_stars(group, shape_name)
+            galaxy_star_stats[label] = {}
+            star_star_stats[label] = {}
+
+            # only use the chosen star type (usually reserved) for these statistics
+            for t in STAR_TYPES:
+                s = star_type == t
+                if STAR_TYPE_NAMES[t] != self.config.star_type:
+                    continue
+                gs = galaxy_star_stats[label]
+                ss = star_star_stats[label]
+                gs[1, t] = self.compute_galaxy_star(ra, dec, e_psf, s, ra_gal, dec_gal, g1, g2, weight)
+                gs[2, t] = self.compute_galaxy_star(ra, dec, de_psf, s, ra_gal, dec_gal, g1, g2, weight)
+                ss[1, t] = self.compute_star_star(ra, dec, e_psf, s, ra_gal, dec_gal, e_psf, weight)
+                ss[2, t] = self.compute_star_star(ra, dec, de_psf, s, ra_gal, dec_gal, de_psf, weight)
 
         self.save_stats(galaxy_star_stats, star_star_stats)
-        self.galaxy_star_plots(galaxy_star_stats)
-        self.star_star_plots(star_star_stats)
+        self.correlation_plots(galaxy_star_stats, "star_shear_test", "galaxy cross star")
+        self.correlation_plots(star_star_stats, "star_star_test", "star cross star")
 
-    def load_stars(self):
+    def load_stars(self, group, shape_name):
         with self.open_input("star_catalog") as f:
-            g = f["stars"]
+            g = f[group]
             ra = g["ra"][:]
             dec = g["dec"][:]
-            e1 = g["measured_e1"][:]
-            e2 = g["measured_e2"][:]
-            de1 = e1 - g["model_e1"][:]
-            de2 = e2 - g["model_e2"][:]
+            e1 = g[f"measured_{shape_name}1"][:]
+            e2 = g[f"measured_{shape_name}2"][:]
+            de1 = e1 - g[f"model_{shape_name}1"][:]
+            de2 = e2 - g[f"model_{shape_name}2"][:]
             e_psf = np.array((e1, e2))
             de_psf = np.array((de1, de2))
 
@@ -1220,87 +1273,51 @@ class TXGalaxyStarShear(PipelineStage):
         corr.process(cat1, cat2)
         return corr.meanr, corr.xip, corr.varxip**0.5
 
-    def galaxy_star_plots(self, galaxy_star_stats):
-        import matplotlib.pyplot as plt
-        import matplotlib.transforms as mtrans
+    def correlation_plots(self, stats, tag, description):
+        # One panel for each band
+        s = STAR_TYPE_NAMES.index(self.config.star_type)
+        labels = list(stats.keys())
+        nband = len(labels)
 
-        f = self.open_output("star_shear_test", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
+        f = self.open_output(tag, wrapper=True, figsize=(10 * nband, 6))
+        axes = f.file.subplots(1, nband, squeeze=False)
         TEST_TYPES = ["shear", "residual"]
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
-            ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
-            for j, i in enumerate([1, 2]):
-                theta, xi, err = galaxy_star_stats[i, s]
-                plt.errorbar(
+        for k, label in enumerate(labels):
+            ax = axes[0, k]
+            for i in [1, 2]:
+                theta, xi, err = stats[label][i, s]
+                ax.errorbar(
                     theta,
                     abs(xi),
                     err,
                     fmt=".",
-                    label=f"galaxy cross star {TEST_TYPES[i - 1]}",
+                    label=f"{description} {TEST_TYPES[i - 1]}",
                     capsize=3,
                 )
-                plt.title(STAR_TYPE_NAMES[s])
-                plt.xscale("log")
-                plt.yscale("log")
-                plt.xlabel(r"$\theta$")
-                plt.ylabel(r"$\xi_+(\theta)$")
-                plt.legend()
-        f.close()
-
-    def star_star_plots(self, star_star_stats):
-        import matplotlib.pyplot as plt
-        import matplotlib.transforms as mtrans
-
-        f = self.open_output("star_star_test", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
-        TEST_TYPES = ["shear", "residual"]
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
-            ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
-            for j, i in enumerate([1, 2]):
-                theta, xi, err = star_star_stats[i, s]
-                plt.errorbar(
-                    theta,
-                    abs(xi),
-                    err,
-                    fmt=".",
-                    label=f"star cross star {TEST_TYPES[i - 1]}",
-                    capsize=3,
-                )
-                plt.title(STAR_TYPE_NAMES[s])
-                plt.xscale("log")
-                plt.yscale("log")
-                plt.xlabel(r"$\theta$")
-                plt.ylabel(r"$\xi_+(\theta)$")
-                plt.legend()
+            ax.set_title(band_title(label, STAR_TYPE_NAMES[s]))
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlabel(r"$\theta$")
+            ax.set_ylabel(r"$\xi_+(\theta)$")
+            ax.legend()
         f.close()
 
     def save_stats(self, galaxy_star_stats, star_star_stats):
         f = self.open_output("star_shear_stats")
-        g = f.create_group("star_cross_galaxy")
-        for i in 1, 2:
-            for s in STAR_TYPES:
-                if STAR_TYPE_NAMES[s] != self.config.star_type:
-                    continue
-                theta, xi, err = galaxy_star_stats[i, s]
-                name = STAR_TYPE_NAMES[s]
-                h = g.create_group(f"star_cross_galaxy_{i}_{name}")
-                h.create_dataset("theta", data=theta)
-                h.create_dataset("xi_plus", data=xi)
-                h.create_dataset("xi_err", data=err)
-
-        g = f.create_group("star_cross_star")
-        for i in 1, 2:
-            for s in STAR_TYPES:
-                if STAR_TYPE_NAMES[s] != self.config.star_type:
-                    continue
-                theta, xi, err = star_star_stats[i, s]
-                name = STAR_TYPE_NAMES[s]
-                h = g.create_group(f"star_cross_star_{i}_{name}")
-                h.create_dataset("theta", data=theta)
-                h.create_dataset("xi_plus", data=xi)
-                h.create_dataset("xi_err", data=err)
+        for top_name, stats in [("star_cross_galaxy", galaxy_star_stats), ("star_cross_star", star_star_stats)]:
+            g = f.create_group(top_name)
+            for label, band_stats in stats.items():
+                b = band_subgroup(g, label)
+                for i in 1, 2:
+                    for s in STAR_TYPES:
+                        if STAR_TYPE_NAMES[s] != self.config.star_type:
+                            continue
+                        theta, xi, err = band_stats[i, s]
+                        name = STAR_TYPE_NAMES[s]
+                        h = b.create_group(f"{top_name}_{i}_{name}")
+                        h.create_dataset("theta", data=theta)
+                        h.create_dataset("xi_plus", data=xi)
+                        h.create_dataset("xi_err", data=err)
         f.close()
 
 
@@ -1335,6 +1352,11 @@ class TXGalaxyStarDensity(PipelineStage):
         "psf_size_units": StageParameter(str, default="sigma", msg="Units for PSF size."),
         "star_type": StageParameter(str, default="PSF-reserved", msg="Star type to use."),
         "flip_g2": StageParameter(bool, default=False, msg="Flip g2 sign."),
+        "bands": StageParameter(
+            list,
+            default=[],
+            msg="Bands to analyze, each read from a stars/{band} group. Empty means a single stars group.",
+        ),
     }
 
     def run(self):
@@ -1344,24 +1366,29 @@ class TXGalaxyStarDensity(PipelineStage):
 
         matplotlib.use("agg")
         self.config["num_threads"] = int(os.environ.get("OMP_NUM_THREADS", 1))
-        ra, dec, star_type = self.load_stars()
+        groups, labels, _ = choose_star_groups(self)
         ra_gal, dec_gal = self.load_galaxies()
         ra_random, dec_random = self.load_randoms()
 
+        # Dictionary of results for each band
         galaxy_star_stats = {}
-        for t in STAR_TYPES:
-            s = star_type == t
-            if STAR_TYPE_NAMES[t] != self.config.star_type:
-                continue
-            galaxy_star_stats[1, t] = self.compute_galaxy_star(ra, dec, s, ra_gal, dec_gal, ra_random, dec_random)
-            galaxy_star_stats[2, t] = self.compute_star_star(ra, dec, s, ra_gal, dec_gal, ra_random, dec_random)
+        for group, label in zip(groups, labels):
+            print(f"Computing star density statistics for stars in {group}")
+            ra, dec, star_type = self.load_stars(group)
+            stats = galaxy_star_stats[label] = {}
+            for t in STAR_TYPES:
+                s = star_type == t
+                if STAR_TYPE_NAMES[t] != self.config.star_type:
+                    continue
+                stats[1, t] = self.compute_galaxy_star(ra, dec, s, ra_gal, dec_gal, ra_random, dec_random)
+                stats[2, t] = self.compute_star_star(ra, dec, s, ra_gal, dec_gal, ra_random, dec_random)
 
         self.save_stats(galaxy_star_stats)
         self.galaxy_star_plots(galaxy_star_stats)
 
-    def load_stars(self):
+    def load_stars(self, group):
         with self.open_input("star_catalog") as f:
-            g = f["stars"]
+            g = f[group]
             ra = g["ra"][:]
             dec = g["dec"][:]
 
@@ -1450,48 +1477,49 @@ class TXGalaxyStarDensity(PipelineStage):
         return nn.meanr, nn.xi, nn.varxi**0.5
 
     def galaxy_star_plots(self, galaxy_star_stats):
-        import matplotlib.pyplot as plt
-        import matplotlib.transforms as mtrans
+        # One panel for each band
+        s = STAR_TYPE_NAMES.index(self.config.star_type)
+        labels = list(galaxy_star_stats.keys())
+        nband = len(labels)
 
-        f = self.open_output("star_density_test", wrapper=True, figsize=(10, 6 * len(STAR_TYPES)))
+        f = self.open_output("star_density_test", wrapper=True, figsize=(10 * nband, 6))
+        axes = f.file.subplots(1, nband, squeeze=False)
         TEST_TYPES = ["star cross galaxy", "star cross star"]
-        for s in STAR_TYPES:
-            if STAR_TYPE_NAMES[s] != self.config.star_type:
-                continue
-            ax = plt.subplot(len(STAR_TYPES), 1, s + 1)
-            for j, i in enumerate([1, 2]):
-                theta, xi, err = galaxy_star_stats[i, s]
-                tr = mtrans.offset_copy(ax.transData, f.file, 0.05 * j - 0.025, 0, units="inches")
-                plt.errorbar(
+        for k, label in enumerate(labels):
+            ax = axes[0, k]
+            for i in [1, 2]:
+                theta, xi, err = galaxy_star_stats[label][i, s]
+                ax.errorbar(
                     theta,
                     abs(xi),
                     err,
                     fmt=".",
                     label=f"{TEST_TYPES[i - 1]} density stats",
                     capsize=3,
-                    # transform=tr,
                 )
-                plt.title(STAR_TYPE_NAMES[s])
-                plt.xscale("log")
-                plt.yscale("log")
-                plt.xlabel(r"$\theta$")
-                plt.ylabel(r"$\xi_+(\theta)$")
-                plt.legend()
+            ax.set_title(band_title(label, STAR_TYPE_NAMES[s]))
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlabel(r"$\theta$")
+            ax.set_ylabel(r"$\xi_+(\theta)$")
+            ax.legend()
         f.close()
 
     def save_stats(self, galaxy_star_stats):
         f = self.open_output("star_density_stats")
         g = f.create_group("star_density")
-        for i in 1, 2:
-            for s in STAR_TYPES:
-                if STAR_TYPE_NAMES[s] != self.config.star_type:
-                    continue
-                theta, xi, err = galaxy_star_stats[i, s]
-                name = STAR_TYPE_NAMES[s]
-                h = g.create_group(f"star_density_{i}_{name}")
-                h.create_dataset("theta", data=theta)
-                h.create_dataset("xi_plus", data=xi)
-                h.create_dataset("xi_err", data=err)
+        for label, band_stats in galaxy_star_stats.items():
+            b = band_subgroup(g, label)
+            for i in 1, 2:
+                for s in STAR_TYPES:
+                    if STAR_TYPE_NAMES[s] != self.config.star_type:
+                        continue
+                    theta, xi, err = band_stats[i, s]
+                    name = STAR_TYPE_NAMES[s]
+                    h = b.create_group(f"star_density_{i}_{name}")
+                    h.create_dataset("theta", data=theta)
+                    h.create_dataset("xi_plus", data=xi)
+                    h.create_dataset("xi_err", data=err)
         f.close()
 
 
@@ -1514,10 +1542,22 @@ class TXBrighterFatterPlot(PipelineStage):
     ]
 
     config_options = {
-        "band": StageParameter(str, default="r", msg="Band to use for magnitude."),
+        "band": StageParameter(
+            str, default="r", msg="Band to use for magnitude, if the star catalog has no per-band groups."
+        ),
+        "mag_column": StageParameter(
+            str,
+            default="mag_{band}",
+            msg="Magnitude column name. {band} is replaced with the band name, from 'bands' or 'band'.",
+        ),
         "nbin": StageParameter(int, default=20, msg="Number of magnitude bins."),
         "mmin": StageParameter(float, default=18.5, msg="Minimum magnitude."),
         "mmax": StageParameter(float, default=23.5, msg="Maximum magnitude."),
+        "bands": StageParameter(
+            list,
+            default=[],
+            msg="Bands to analyze, each read from a stars/{band} group. Empty means a single stars group.",
+        ),
     }
 
     def run(self):
@@ -1526,25 +1566,37 @@ class TXBrighterFatterPlot(PipelineStage):
 
         matplotlib.use("agg")
 
-        data = self.load_stars()
+        groups, labels, shape_name = choose_star_groups(self)
+
+        # Dictionary of results for each band. The inner dictionaries
+        # are keyed by star type.
         results = {}
-        for s in STAR_TYPES:
-            w = data["star_type"] == s
-            data_s = {k: v[w] for k, v in data.items()}
-            results[s] = self.compute_binned_stats(data_s)
+        for group, label in zip(groups, labels):
+            print(f"Computing brighter-fatter statistics for stars in {group}")
+            data = self.load_stars(group, label, shape_name)
+            results[label] = {}
+            for s in STAR_TYPES:
+                w = data["star_type"] == s
+                data_s = {k: v[w] for k, v in data.items()}
+                results[label][s] = self.compute_binned_stats(data_s)
 
         self.save_stats(results)
-        self.save_plots(results)
+        self.save_plots(results, shape_name)
 
-    def load_stars(self):
+    def magnitude_band(self, label):
+        # If we have no bands then the band for the magnitude
+        # comes from the "band" option.
+        return label if label else self.config["band"]
+
+    def load_stars(self, group, label, shape_name):
+        mag_col = self.config["mag_column"].format(band=self.magnitude_band(label))
         with self.open_input("star_catalog") as f:
-            g = f["stars"]
+            g = f[group]
 
-            band = self.config["band"]
             data = {}
-            data["mag"] = g[f"mag_{band}"][:]
-            data["delta_e1"] = g["measured_e1"][:] - g["model_e1"][:]
-            data["delta_e2"] = g["measured_e2"][:] - g["model_e2"][:]
+            data["mag"] = g[mag_col][:]
+            data["delta_e1"] = g[f"measured_{shape_name}1"][:] - g[f"model_{shape_name}1"][:]
+            data["delta_e2"] = g[f"measured_{shape_name}2"][:] - g[f"model_{shape_name}2"][:]
             data["delta_T"] = g["measured_T"][:] - g["model_T"][:]
             data["star_type"] = load_star_type(g)
 
@@ -1595,35 +1647,41 @@ class TXBrighterFatterPlot(PipelineStage):
 
         return [m, dT, errT, e1, err1, e2, err2]
 
-    def save_plots(self, results):
-        import matplotlib.pyplot as plt
+    def save_plots(self, results, shape_name):
+        # One row for each star type, and two columns for each band,
+        # for the size and shape residuals
+        labels = list(results.keys())
+        nband = len(labels)
+        nrow = len(STAR_TYPES)
+        f = self.open_output("brighter_fatter_plot", wrapper=True, figsize=(12 * nband, 8))
+        axes = f.file.subplots(nrow, 2 * nband, squeeze=False)
 
-        band = self.config["band"]
-        n = len(results)
-        width = n * 6
-        f = self.open_output("brighter_fatter_plot", wrapper=True, figsize=(width, 8))
-        for s, res in results.items():
-            m, dT, errT, e1, err1, e2, err2 = res
+        for k, label in enumerate(labels):
+            band = self.magnitude_band(label)
+            for s, res in results[label].items():
+                m, dT, errT, e1, err1, e2, err2 = res
+                title = band_title(label, STAR_TYPE_NAMES[s])
 
-            # Top plot - classic BF size plot, the size residual as a function of
-            # magnitude
-            ax = plt.subplot(2, n, 2 * s + 1)
-            plt.title(STAR_TYPE_NAMES[s])
-            plt.errorbar(m, dT, errT, fmt=".")
-            plt.xlabel(f"{band}-band magnitude")
-            plt.ylabel(r"$T_\mathrm{PSF} - T_\mathrm{model}$ ($\mathrm{arcsec}^2$)")
-            plt.ylim(-0.025, 0.1)
-            # Lower plot - the e1 and e2 residuals as a function of mag
-            plt.subplot(2, n, 2 * s + 2, sharex=ax)
-            plt.title(STAR_TYPE_NAMES[s])
-            plt.errorbar(m, e1, err1, label="$e_1$", fmt=".")
-            plt.errorbar(m, e2, err2, label="$e_2$", fmt=".")
-            plt.ylabel(r"$e_\mathrm{PSF} - e_\mathrm{model}$")
-            plt.xlabel(f"{band}-band magnitude")
-            # May need to adjust this range
-            plt.ylim(-0.02, 0.02)
-        plt.legend()
-        plt.tight_layout()
+                # Left plot - classic BF size plot, the size residual as a function of
+                # magnitude
+                ax = axes[s, 2 * k]
+                ax.set_title(title)
+                ax.errorbar(m, dT, errT, fmt=".")
+                ax.set_xlabel(f"{band}-band magnitude")
+                ax.set_ylabel(r"$T_\mathrm{PSF} - T_\mathrm{model}$ ($\mathrm{arcsec}^2$)")
+                ax.set_ylim(-0.025, 0.1)
+
+                # Right plot - the e1 and e2 residuals as a function of mag
+                ax = axes[s, 2 * k + 1]
+                ax.set_title(title)
+                ax.errorbar(m, e1, err1, label=f"${shape_name}_1$", fmt=".")
+                ax.errorbar(m, e2, err2, label=f"${shape_name}_2$", fmt=".")
+                ax.set_ylabel(rf"${shape_name}_\mathrm{{PSF}} - {shape_name}_\mathrm{{model}}$")
+                ax.set_xlabel(f"{band}-band magnitude")
+                # May need to adjust this range
+                ax.set_ylim(-0.02, 0.02)
+                ax.legend()
+        f.file.tight_layout()
         f.close()
 
     def save_stats(self, results):
@@ -1631,17 +1689,19 @@ class TXBrighterFatterPlot(PipelineStage):
         # Save to standard HDF5 format.
         f = self.open_output("brighter_fatter_data")
         g1 = f.create_group("brighter_fatter")
-        g1.attrs["band"] = self.config["band"]
-        for s, res in results.items():
-            (m, dT, errT, e1, err1, e2, err2) = res
-            g = g1.create_group(STAR_TYPE_NAMES[s])
-            g.create_dataset("mag", data=m)
-            g.create_dataset("delta_T", data=dT)
-            g.create_dataset("delta_T_error", data=errT)
-            g.create_dataset("delta_e1", data=e1)
-            g.create_dataset("delta_e1_error", data=err1)
-            g.create_dataset("delta_e2", data=e2)
-            g.create_dataset("delta_e2_error", data=err2)
+        for label, band_results in results.items():
+            b = band_subgroup(g1, label)
+            b.attrs["band"] = self.magnitude_band(label)
+            for s, res in band_results.items():
+                (m, dT, errT, e1, err1, e2, err2) = res
+                g = b.create_group(STAR_TYPE_NAMES[s])
+                g.create_dataset("mag", data=m)
+                g.create_dataset("delta_T", data=dT)
+                g.create_dataset("delta_T_error", data=errT)
+                g.create_dataset("delta_e1", data=e1)
+                g.create_dataset("delta_e1_error", data=err1)
+                g.create_dataset("delta_e2", data=e2)
+                g.create_dataset("delta_e2_error", data=err2)
         f.close()
 
 

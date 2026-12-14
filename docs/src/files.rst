@@ -460,6 +460,8 @@ Images are used for both quality diagnostics and plots of measured summary stati
     - Histogram of lens sample signal-to-noise
   * - mask_map
     - Map image of mask values
+  * - moments
+    - PSF moment correlation statistic plot, made by TXPSFMomentCorr
   * - nz_lens
     - Lens sample ensemble photometric redshift n(z)
   * - nz_source
