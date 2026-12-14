@@ -7,6 +7,15 @@ stages:
       catalog: full_star_catalog
       mask: shear_mask_{{field}}
       cut_catalog: star_catalog_{{field}}
+  - name: TXPSFDiagnostics_{{field}}
+    classname: TXPSFDiagnostics
+    nprocess: 16
+    aliases:
+      star_catalog: star_catalog_{{field}}
+      g1_psf_residual_hist: g1_psf_residual_hist_{{field}}
+      g2_psf_residual_hist: g2_psf_residual_hist_{{field}}
+      T_frac_psf_residual_hist: T_frac_psf_residual_hist_{{field}}
+      star_psf_stats: star_psf_stats_{{field}}
   - name: TXJackknifeCentersMask_{{field}}
     classname: TXJackknifeCentersMask
     aliases:
@@ -46,7 +55,7 @@ inputs:
         id: 363
     shear_mask_full:
         id: 361
-resume: restart
+resume: resume
 log_dir: data/dp2/star_catalog/logs
 pipeline_log: data/dp2/star_catalog/ingest_log.txt
 registry: {}
