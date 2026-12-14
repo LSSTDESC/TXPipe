@@ -28,12 +28,14 @@ class TXPSFDiagnostics(PipelineStage):
 
     inputs = [("star_catalog", HDFFile)]
     outputs = [
-        ("e1_psf_residual_hist", PNGFile),
-        ("e2_psf_residual_hist", PNGFile),
+        ("g1_psf_residual_hist", PNGFile),
+        ("g2_psf_residual_hist", PNGFile),
         ("T_frac_psf_residual_hist", PNGFile),
         ("star_psf_stats", YamlFile),
     ]
-    config_options = {}
+    config_options = {
+        "bands": StageParameter(list, default=["r", "i", "z"], msg="Bands to use in histograms. If empty, assume a single star group")
+    }
 
     def run(self):
         # PSF tests
@@ -41,26 +43,37 @@ class TXPSFDiagnostics(PipelineStage):
 
         matplotlib.use("agg")
 
+        bands = list(self.config["bands"])
+        if bands:
+            groups [f"stars/{b}" for b in bands]
+        else:
+            groups = ["stars"]
+
+        nband = len(groups)
+
         # Make plotters - in each case we supply the function to make
         # the thing we want to histogram, the name, label, and range
         plotters = [
             self.plot_histogram(
-                lambda d: (d["measured_e1"] - d["model_e1"]),
-                "e1_psf_residual",
-                "$e_{1}-e_{1,psf}$",
+                lambda d: (d["measured_g1"] - d["model_g1"]),
+                "g1_psf_residual",
+                "$g_{1}-g_{1,psf}$",
                 np.linspace(-0.1, 0.1, 51),
+                nband,
             ),
             self.plot_histogram(
-                lambda d: (d["measured_e2"] - d["model_e2"]),
-                "e2_psf_residual",
-                "$e_{2}-e_{2,psf}$",
+                lambda d: (d["measured_g2"] - d["model_g2"]),
+                "g2_psf_residual",
+                "$g_{2}-g_{2,psf}$",
                 np.linspace(-0.1, 0.1, 51),
+                nband,
             ),
             self.plot_histogram(
                 lambda d: (d["measured_T"] - d["model_T"]) / d["measured_T"],
                 "T_frac_psf_residual",
                 "$(T-T{psf})/T{psf}$",
                 np.linspace(-0.1, 0.1, 51),
+                nband,                
             ),
         ]
 
@@ -75,16 +88,17 @@ class TXPSFDiagnostics(PipelineStage):
         # so the plotters should handle this.
         chunk_rows = 10000
         star_cols = [
-            "measured_e1",
-            "model_e1",
-            "measured_e2",
-            "model_e2",
+            "measured_g1",
+            "model_g1",
+            "measured_g2",
+            "model_g2",
             "measured_T",
             "model_T",
             "calib_psf_used",
             "calib_psf_reserved",
         ]
-        iter_star = self.iterate_hdf("star_catalog", "stars", star_cols, chunk_rows)
+
+        iter_star = self.iterate_hdf("star_catalog", "stars/r", star_cols, chunk_rows)
 
         # Now loop through each chunk of input data, one at a time.
         # Each time we get a new segment of data, which goes to all the plotters
@@ -97,7 +111,7 @@ class TXPSFDiagnostics(PipelineStage):
             # data.update(data3)
             for plotter in plotters:
                 plotter.send(data)
-
+        
         # Tell all the plotters to finish, collect together results from the different
         # processors, and make their final plots.  Plotters need to respond
         # to the None input and
@@ -114,54 +128,61 @@ class TXPSFDiagnostics(PipelineStage):
         with self.open_output("star_psf_stats", wrapper=True) as f:
             f.write(results)
 
-    def plot_histogram(self, function, output_name, xlabel, edges):
+    def plot_histogram(self, function, output_name, xlabel, edges, bands):
         import matplotlib.pyplot as plt
         from parallel_statistics import ParallelHistogram, ParallelMeanVariance
 
         print(f"Plotting {output_name}")
-        counters = {s: ParallelHistogram(edges) for s in STAR_TYPES}
-        stats = ParallelMeanVariance(len(STAR_TYPES))
-
-        while True:
-            data = yield
-
-            if data is None:
-                break
-
-            # Get the specific quantity to plot
-            # from the full data set
-            value = function(data)
-
-            for s in STAR_TYPES:
-                r = data["star_type"] == s
-                # build up histogram
-                d = value[r]
-                counters[s].add_data(d)
-                # Also record data for mean and variance calculation
-                # There are some NaNs in here which are presumably
-                # not propagated to PSF estimation anyway
-                stats.add_data(s, d[np.isfinite(d)])
-
         counts = {}
-        for s in STAR_TYPES:
-            counts[s] = counters[s].collect(self.comm)
+        stats = {}
 
-        fig = self.open_output(output_name + "_hist", wrapper=True, figsize=(6, 15))
-        for s in STAR_TYPES:
-            plt.subplot(len(STAR_TYPES), 1, s + 1)
-            manual_step_histogram(edges, counts[s], color=STAR_COLORS[s], label=STAR_TYPE_NAMES[s])
-            plt.title(STAR_TYPE_NAMES[s])
-            plt.xlabel(xlabel)
-            plt.ylabel(r"$N_{stars}$")
+        for band in bands:
+            counters = {s: ParallelHistogram(edges) for s in STAR_TYPES}
+            stats = ParallelMeanVariance(len(STAR_TYPES))
+
+            while True:
+                data = yield
+
+                if data is None:
+                    break
+
+                # Get the specific quantity to plot
+                # from the full data set
+                value = function(data)
+
+                for s in STAR_TYPES:
+                    r = data["star_type"] == s
+                    # build up histogram
+                    d = value[r]
+                    counters[s].add_data(d)
+                    # Also record data for mean and variance calculation
+                    # There are some NaNs in here which are presumably
+                    # not propagated to PSF estimation anyway
+                    stats.add_data(s, d[np.isfinite(d)])
+            counts[band] = {}
+            for s in STAR_TYPES:
+                counts[band][s] = counters[s].collect(self.comm)
+            n, mu, sigma2 = stats.collect(self.comm)
+            stats[band] = (n, mu, sigma2)
+
+        fig = self.open_output(output_name + "_hist", wrapper=True, figsize=(4 * len(bands), 5 * len(STAR_TYPES)))
+        axes = fig.file.subplots(len(STAR_TYPES), len(bands), figsize=())
+        for i, s in enumerate(STAR_TYPES):
+            for j, b in enumerate(bands):
+                ax = axes[i, j]
+                manual_step_histogram(edges, counts[s][b], ax=ax, color=STAR_COLORS[s], label=STAR_TYPE_NAMES[s])
+                ax.set_title(b + " " + STAR_TYPE_NAMES[s])
+                ax.set_xlabel(xlabel)
+                ax.set_ylabel(r"$N_{stars}$")
         fig.close()
 
-        n, mu, sigma2 = stats.collect(self.comm)
         results = {}
         for s in STAR_TYPES:
-            name = STAR_TYPE_NAMES[s]
-            results[f"{output_name}_{name}_n"] = int(n[s])
-            results[f"{output_name}_{name}_mu"] = float(mu[s])
-            results[f"{output_name}_{name}_std"] = float(sigma2[s] ** 0.5)
+            for b in bands:
+                name = STAR_TYPE_NAMES[s]
+                results[f"{b}_{output_name}_{name}_n"] = int(n[s])
+                results[f"{b}_{output_name}_{name}_mu"] = float(mu[s])
+                results[f"{b}_{output_name}_{name}_std"] = float(sigma2[s] ** 0.5)
 
         return results
 
