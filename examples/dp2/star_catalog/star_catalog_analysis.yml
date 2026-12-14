@@ -24,6 +24,7 @@ modules: >
 python_paths: []
 config: examples/dp2/star_catalog/star_catalog_config.yml
 inputs:
+    full_star_catalog: data/dp2/star_catalog/output/dp2_star_catalog.hdf5
     shear_mask_wide:
         id: 366
     shear_mask_deep:
