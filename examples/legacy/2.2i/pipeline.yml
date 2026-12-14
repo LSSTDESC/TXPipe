@@ -117,6 +117,7 @@ stages:
 #      threads_per_process: 32
   - name: TXBrighterFatterPlot
   - name: TXRoweStatistics
+  - name: TXRoweStatisticsPlots
   - name: TXPSFDiagnostics
   - name: TXConvergenceMaps
     threads_per_process: 32

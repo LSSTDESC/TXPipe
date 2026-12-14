@@ -471,11 +471,17 @@ Images are used for both quality diagnostics and plots of measured summary stati
   * - response_hist
     - Histogram of the metadetection response values
   * - rowe0
-    - First Rowe statistic zero measurement plot
-  * - rowe134
-    - Second set of Rowe stat measurement plots
-  * - rowe25
-    - Third set of Rowe stat measurements plots
+    - Rowe statistic rho_0 measurement plot
+  * - rowe1
+    - Rowe statistic rho_1 measurement plot
+  * - rowe2
+    - Rowe statistic rho_2 measurement plot
+  * - rowe3
+    - Rowe statistic rho_3 measurement plot
+  * - rowe4
+    - Rowe statistic rho_4 measurement plot
+  * - rowe5
+    - Rowe statistic rho_5 measurement plot
   * - shearDensity_cl
     - Galaxy Galaxy-Lensing measured spectrum plot
   * - shearDensity_xi

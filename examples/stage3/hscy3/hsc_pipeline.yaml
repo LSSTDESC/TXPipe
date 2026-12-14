@@ -2,6 +2,7 @@
 stages:
       #- name: TXSourceDiagnosticPlots
       #- name: TXRoweStatistics  
+      #- name: TXRoweStatisticsPlots
       #- name: TXTauStatistics
       #- name: TXPSFDiagnostics
   - name: TXSimpleMask

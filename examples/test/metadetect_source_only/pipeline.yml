@@ -48,8 +48,9 @@ stages:
   - name: TXTwoPointPlots        # Make plots of 2pt correlations
   - name: TXDiagnosticQuantiles
   - name: TXSourceDiagnosticPlots      # Make a suite of diagnostic plots
-  - name: TXRoweStatistics       # Compute and plot Rowe statistics
+  - name: TXRoweStatistics       # Compute Rowe statistics
     threads_per_process: 2
+  - name: TXRoweStatisticsPlots   # Plot Rowe statistics
   - name: TXGalaxyStarShear      # Compute and plot the star-galaxy shear cross-correlation
   - name: TXPhotozPlotSource          # Plot the bin n(z)
     classname: TXPhotozPlot
