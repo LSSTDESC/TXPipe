@@ -196,10 +196,10 @@ class TXPSFDiagnostics(PipelineStage):
                 label=f'{mean:.5f}',
             )
             plt.axvline(0, color='grey', alpha=0.5)
-            plt.title(STAR_TYPE_NAMES[s])
+            plt.title(STAR_TYPE_NAMES[s] + f' {self.config['band']}')
             plt.xlabel(xlabel)
             plt.ylabel(r"$N_{stars}$")
-            plt.legend(frameon=False)
+            # plt.legend(frameon=False)
         fig.close()
 
         return results
