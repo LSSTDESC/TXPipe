@@ -69,12 +69,12 @@ class TXIngestStarCatalog(PipelineStage):
             f"{band_name}_hsm_momentsPsf_22",
             f"{band_name}_hsm_momentsPsf_30",
             f"{band_name}_hsm_momentsPsf_31",
-            f"{band_name}_hsm_momentsPsf_40"
+            f"{band_name}_hsm_momentsPsf_40",
 
             # Some fluxes
-            f"{band}_cModelFlux",
-            f"{band}_cModelFluxErr",
-            f"{band}_cModel_flag",
+            f"{band_name}_cModelFlux",
+            f"{band_name}_cModelFluxErr",
+            f"{band_name}_cModel_flag",
         ]
 
         hats_path = self.config["hats_path"]
