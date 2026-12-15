@@ -431,11 +431,24 @@ def detection_statistics(y, cov):
     from scipy.stats import chi2 as chi2_dist, norm
 
     y = np.asarray(y)
+    cov = np.asarray(cov)
     n = y.size
-    chi2 = float(y @ np.linalg.solve(cov, y))
-    p = float(chi2_dist.sf(chi2, n))
+
+    eigval, eigvec = np.linalg.eigh(cov)
+    tol = eigval.max() * n * np.finfo(cov.dtype).eps
+    keep = eigval > tol
+    rank = int(keep.sum())
+    if rank == 0:
+        nan = float("nan")
+        return {"n_data": int(n), "rank": 0, "chi2_null": nan,
+                "p_value": nan, "sigma": nan, "snr": nan}
+
+    y_proj = eigvec[:, keep].T @ y 
+    chi2 = float(np.sum(y_proj ** 2 / eigval[keep]))
+    p = float(chi2_dist.sf(chi2, rank))
     return {
         "n_data": int(n),
+        "rank": rank,
         "chi2_null": chi2,
         "p_value": p,
         "sigma": float(norm.isf(p)),          # inf if p underflows to 0
