@@ -3,7 +3,6 @@ from ..data_types import HDFFile
 from ceci.config import StageParameter
 
 TXPIPE_PSF_COLUMNS = {
-    "psf_reserved" : "calib_psf_reserved",
     "measured_mom_flag" : "moments_flag",
     "measured_g1": "moments_g1",
     "measured_g2": "moments_g2",
@@ -32,7 +31,8 @@ class TXIngestStarCatalog(PipelineStage):
     config_options = {
         "bands": StageParameter(list, ["r", "i", "z"], msg="Bands to get for catalog."),
         "hats_path": str,
-        "num_lsdb_daskwokers": int
+        "num_lsdb_daskwokers": int,
+        "flag_list": StageParameter(list, ['moments_flag', 'moments_psf_flag'], msg="Flags to apply to catalog."),
     }
 
     def get_star_catalog(self, band_name):
@@ -62,29 +62,31 @@ class TXIngestStarCatalog(PipelineStage):
             f"{band_name}_moments_psf_g2",
             f"{band_name}_moments_psf_trace",
             
-            f"{band_name}_hsm_moments_flag",
-            f"{band_name}_hsm_moments_03",
-            f"{band_name}_hsm_moments_04",
-            f"{band_name}_hsm_moments_12",
-            f"{band_name}_hsm_moments_13",
-            f"{band_name}_hsm_moments_21",
-            f"{band_name}_hsm_moments_22",
-            f"{band_name}_hsm_moments_30",
-            f"{band_name}_hsm_moments_31",
-            f"{band_name}_hsm_moments_40",
-            f"{band_name}_hsm_momentsPsf_03",
-            f"{band_name}_hsm_momentsPsf_04",
-            f"{band_name}_hsm_momentsPsf_12",
-            f"{band_name}_hsm_momentsPsf_13",
-            f"{band_name}_hsm_momentsPsf_21",
-            f"{band_name}_hsm_momentsPsf_22",
-            f"{band_name}_hsm_momentsPsf_30",
-            f"{band_name}_hsm_momentsPsf_31",
-            f"{band_name}_hsm_momentsPsf_40"
+            # f"{band_name}_hsm_moments_flag",
+            # f"{band_name}_hsm_moments_03",
+            # f"{band_name}_hsm_moments_04",
+            # f"{band_name}_hsm_moments_12",
+            # f"{band_name}_hsm_moments_13",
+            # f"{band_name}_hsm_moments_21",
+            # f"{band_name}_hsm_moments_22",
+            # f"{band_name}_hsm_moments_30",
+            # f"{band_name}_hsm_moments_31",
+            # f"{band_name}_hsm_moments_40",
+            # f"{band_name}_hsm_momentsPsf_03",
+            # f"{band_name}_hsm_momentsPsf_04",
+            # f"{band_name}_hsm_momentsPsf_12",
+            # f"{band_name}_hsm_momentsPsf_13",
+            # f"{band_name}_hsm_momentsPsf_21",
+            # f"{band_name}_hsm_momentsPsf_22",
+            # f"{band_name}_hsm_momentsPsf_30",
+            # f"{band_name}_hsm_momentsPsf_31",
+            # f"{band_name}_hsm_momentsPsf_40"
         ]
 
         hats_path = self.config["hats_path"]
         cuts = [(f"{band_name}_calib_psf_reserved", "==", True)]
+        for flag_col in self.config['flag_list']:
+            cuts += [(f"{band_name}_{flag_col}", "==", False)]
         catalog = lsdb.open_catalog(hats_path, columns=columns, filters=cuts)
 
         return catalog
