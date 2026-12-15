@@ -1,0 +1,57 @@
+# Stages to run
+stages:
+  - name: TXCutCatalog
+    aliases:
+        catalog: full_star_catalog
+        cut_catalog: star_catalog
+  - name: TXPSFDiagnostics
+  # - name: TXRoweStatistics       # Compute and plot Rowe statistics
+  #   threads_per_process: 2
+
+# modules and packages to import that have pipeline
+# stages defined in them
+modules: >
+    txpipe
+
+# where to find any modules that are not in this repo,
+# and any other code we need.
+python_paths: []
+
+# Where to put outputs
+output_dir: data/star_catalog/output/
+
+# How to run the pipeline: mini, parsl, or cwl
+launcher:
+    name: mini
+    interval: 1.0
+
+# Where to run the pipeline: cori-interactive, cori-batch, or local
+site:
+    name: local
+
+# configuration settings
+config: examples/dp2/config_psf_diagnostics.yml
+
+# On NERSC, set this before running:
+# export DATA=${LSST}/groups/WL/users/zuntz/data/metacal-testbed
+
+inputs:
+    full_star_catalog: data/star_catalog/output/txpipe_dp2_star_catalog_0.1.3.hdf5
+    mask: 
+        id: 324  # txpipe v0.1.0 wide anacal mask + riz footprint
+    # mask: data/metadetect_desc_dp2_ingest/mask.hdf5
+    # full_shear_catalog: data/metadetect_dp2_ingest/shear_catalog.hdf5
+    # shear_catalog: data/metadetect_desc_dp2_ingest/mini_desc_dp2_shear_catalog.hdf5
+    # mask:
+    #     id: 148
+    # shear_catalog:
+    #     id: 147
+
+# if supported by the launcher, restart the pipeline where it left off
+# if interrupted
+resume: true
+# where to put output logs for individual stages
+log_dir: data/star_catalog/logs
+# where to put an overall parsl pipeline log
+pipeline_log: data/star_catalog/log.txt
+registry: {}
