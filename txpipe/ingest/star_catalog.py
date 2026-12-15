@@ -20,8 +20,8 @@ class TXIngestStarCatalog(PipelineStage):
 
     config_options = {
         "bands": StageParameter(list, ["r", "i", "z"], msg="Bands to get for catalog."),
-        "hats_path": str,
-        "num_lsdb_daskwokers": int
+        "hats_path": StageParameter(str, required=True, msg="Path to Hierarchical Adaptive Tiling Scheme catalog"),
+        "num_lsdb_daskwokers": StageParameter(int, required=True, msg="Number of LSDB Dask workers"),
     }
 
     def get_star_catalog(self, band_name):
@@ -69,11 +69,22 @@ class TXIngestStarCatalog(PipelineStage):
             f"{band_name}_hsm_momentsPsf_22",
             f"{band_name}_hsm_momentsPsf_30",
             f"{band_name}_hsm_momentsPsf_31",
-            f"{band_name}_hsm_momentsPsf_40"
+            f"{band_name}_hsm_momentsPsf_40",
+
+            # Some fluxes
+            f"{band_name}_cModelFlux",
+            f"{band_name}_cModelFluxErr",
+            f"{band_name}_cModel_flag",
         ]
 
         hats_path = self.config["hats_path"]
-        cuts = [(f"{band_name}_calib_psf_reserved", "==", True)]
+        # Let's keep both the reserved and used stars.
+        # Apparently in these pyarrow filters the nesting of the lists
+        # gives you AND vs OR. Hopefully this version should be OR.
+        cuts = [
+            [(f"{band_name}_calib_psf_reserved", "==", True)],
+            [(f"{band_name}_calib_psf_used", "==", True)],
+        ]
         catalog = lsdb.open_catalog(hats_path, columns=columns, filters=cuts)
 
         return catalog
@@ -119,6 +130,19 @@ class TXIngestStarCatalog(PipelineStage):
                 for name in result_table.columns:
                     if name.startswith(prefix):
                         band[name.removeprefix(prefix)] = result_table[name]
+
+                # Some aliases. The one just called "moments" is measured
+                # directly on the image. The one called "psf" is from the
+                # model PSF
+                band["ra"] = band["coord_ra"]
+                band["dec"] = band["coord_dec"]
+                band["measured_g1"] = band["moments_g1"]
+                band["measured_g2"] = band["moments_g2"]
+                band["measured_T"] = band["moments_trace"]
+                band["model_g1"] = band["moments_psf_g1"]
+                band["model_g2"] = band["moments_psf_g2"]
+                band["model_T"] = band["moments_psf_trace"]
+
 
         # Close cluster
         client.close()

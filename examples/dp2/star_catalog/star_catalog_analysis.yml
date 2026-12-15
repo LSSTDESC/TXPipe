@@ -1,0 +1,68 @@
+stages:
+{% for field in ["wide", "deep", "full"] %}
+  - name: TXCutStarCatalog_{{field}}
+    classname: TXCutCatalog
+    nprocess: 16
+    aliases:
+      catalog: full_star_catalog
+      mask: shear_mask_{{field}}
+      cut_catalog: star_catalog_{{field}}
+  - name: TXPSFDiagnostics_{{field}}
+    classname: TXPSFDiagnostics
+    nprocess: 16
+    aliases:
+      star_catalog: star_catalog_{{field}}
+      g1_psf_residual_hist: g1_psf_residual_hist_{{field}}
+      g2_psf_residual_hist: g2_psf_residual_hist_{{field}}
+      T_frac_psf_residual_hist: T_frac_psf_residual_hist_{{field}}
+      star_psf_stats: star_psf_stats_{{field}}
+  - name: TXJackknifeCentersMask_{{field}}
+    classname: TXJackknifeCentersMask
+    aliases:
+      mask: shear_mask_{{field}}
+      patch_centers: patch_centers_{{field}}
+      jk: jk_{{field}}
+  - name: TXRoweStatistics_{{field}}
+    classname: TXRoweStatistics
+    aliases:
+      star_catalog: star_catalog_{{field}}
+      patch_centers: patch_centers_{{field}}
+      rowe_stats: rowe_stats_{{field}}
+  - name: TXRoweStatisticsPlots_{{field}}
+    classname: TXRoweStatisticsPlots
+    aliases:
+      rowe_stats: rowe_stats_{{field}}
+      rowe0: rowe0_{{field}}
+      rowe1: rowe1_{{field}}
+      rowe2: rowe2_{{field}}
+      rowe3: rowe3_{{field}}
+      rowe4: rowe4_{{field}}
+      rowe5: rowe5_{{field}}
+{% endfor %}
+
+output_dir: data/dp2/star_catalog/output
+
+launcher:
+    name: mini
+    interval: 1.0
+
+site:
+    name: nersc-interactive
+
+modules: >
+    txpipe
+
+python_paths: []
+config: examples/dp2/star_catalog/star_catalog_config.yml
+inputs:
+    full_star_catalog: data/dp2/star_catalog/output/dp2_star_catalog.hdf5
+    shear_mask_wide:
+        id: 366
+    shear_mask_deep:
+        id: 363
+    shear_mask_full:
+        id: 361
+resume: resume
+log_dir: data/dp2/star_catalog/logs
+pipeline_log: data/dp2/star_catalog/ingest_log.txt
+registry: {}

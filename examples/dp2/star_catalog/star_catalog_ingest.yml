@@ -8,7 +8,7 @@
 # available, but we have not tried this)
 
 stages:
-  - name: TXIngestStarCatalog    
+  - name: TXIngestStarCatalog
 
 # Where to put outputs - this is not a mistake!
 # This pipeline ingests data to use as the inputs

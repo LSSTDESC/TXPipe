@@ -6,6 +6,7 @@ stages:
     - name: TXHSCSelection
     - name: TXSimpleRedshiftSourceTomography
     - name: TXRoweStatistics
+    - name: TXRoweStatisticsPlots
     - name: TXTauStatistics
       #- name: TXPSFDiagnostics
 # modules and packages to import that have pipeline

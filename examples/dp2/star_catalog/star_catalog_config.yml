@@ -1,3 +1,21 @@
 TXIngestStarCatalog:
-      hats_path: /global/cfs/cdirs/lsst/shared/rubin/DP2/HATS/object_collection
-      num_lsdb_daskwokers: 10
+    hats_path: /global/cfs/cdirs/lsst/shared/rubin/DP2/HATS/object_collection
+    num_lsdb_daskwokers: 10
+
+{% for field in ["wide", "deep", "full"] %}
+
+TXPSFDiagnostics_{{field}}:
+    bands: ["r", "i", "z"]
+
+
+TXCutStarCatalog_{{field}}:
+    catalog_groups: ["stars/r", "stars/i", "stars/z"]
+
+TXJackknifeCentersMask_{{field}}:
+    npatch: 50
+    every_nth: 1
+
+TXRoweStatistics_{{field}}:
+    bands: [r, i, z]
+
+{% endfor %}

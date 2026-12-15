@@ -1,5 +1,5 @@
 from ..base_stage import PipelineStage
-from ..data_types import RandomsCatalog, ShearCatalog, PNGFile, TextFile
+from ..data_types import RandomsCatalog, ShearCatalog, MapsFile, PNGFile, TextFile
 from ceci.config import StageParameter
 import numpy as np
 
@@ -123,4 +123,52 @@ class TXJackknifeCentersSource(TXJackknifeCenters):
 
         # Create the catalog
         cat = treecorr.Catalog(input_filename, config)
+        return cat
+
+
+class TXJackknifeCentersMask(TXJackknifeCenters):
+    """
+    Generate jack-knife centers from uniform randoms drawn within a mask.
+
+    This uses healsparse to generate uniform random points inside the
+    valid pixels of the mask, at a fixed density, and then TreeCorr's
+    k-means to split them into patches. Any pixel present in the mask
+    is treated as fully valid; fractional coverage is not used.
+    """
+
+    name = "TXJackknifeCentersMask"
+    parallel = False
+
+    inputs = [
+        ("mask", MapsFile),
+    ]
+
+    config_options = {
+        "npatch": StageParameter(int, 10, msg="Number of jackknife patches to create"),
+        "density": StageParameter(float, 1.0, msg="Density of random points to generate, per square arcminute"),
+        "seed": StageParameter(int, 12345, msg="Random seed for generating the random points"),
+    }
+
+    def generate_catalog(self):
+        import treecorr
+        import healsparse as hsp
+
+        with self.open_input("mask", wrapper=True) as f:
+            mask = f.read_mask(returnbool=True)
+
+        # Work out how many points we need for the requested density
+        area_arcmin2 = mask.get_valid_area(degrees=True) * 3600.0
+        n_random = int(np.round(area_arcmin2 * self.config["density"]))
+        print(f"Generating {n_random:,} random points over {area_arcmin2 / 3600.0:.2f} deg^2")
+
+        rng = np.random.default_rng(self.config["seed"])
+        ra, dec = hsp.make_uniform_randoms(mask, n_random, rng=rng)
+
+        cat = treecorr.Catalog(
+            ra=ra,
+            dec=dec,
+            ra_units="degree",
+            dec_units="degree",
+            npatch=self.config["npatch"],
+        )
         return cat

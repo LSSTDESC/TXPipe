@@ -418,10 +418,10 @@ Images are used for both quality diagnostics and plots of measured summary stati
     - Ratio of C_ell lensing power spectrum to fiducial theory prediction
   * - depth_map
     - Map of estimated n (default 5) sigma depth in a selected band
-  * - e1_psf_residual_hist
-    - Histogram of PSF residuals in e1
-  * - e2_psf_residual_hist
-    - Histogram of PSF residuals in e2
+  * - g1_psf_residual_hist
+    - Histogram of PSF residuals in g1 (or e1)
+  * - g2_psf_residual_hist
+    - Histogram of PSF residuals in g2 (or e2)
   * - flag_map
     - Map of counts of flagged objects
   * - g1_hist
@@ -460,6 +460,8 @@ Images are used for both quality diagnostics and plots of measured summary stati
     - Histogram of lens sample signal-to-noise
   * - mask_map
     - Map image of mask values
+  * - moments
+    - PSF moment correlation statistic plot, made by TXPSFMomentCorr
   * - nz_lens
     - Lens sample ensemble photometric redshift n(z)
   * - nz_source
@@ -469,11 +471,17 @@ Images are used for both quality diagnostics and plots of measured summary stati
   * - response_hist
     - Histogram of the metadetection response values
   * - rowe0
-    - First Rowe statistic zero measurement plot
-  * - rowe134
-    - Second set of Rowe stat measurement plots
-  * - rowe25
-    - Third set of Rowe stat measurements plots
+    - Rowe statistic rho_0 measurement plot
+  * - rowe1
+    - Rowe statistic rho_1 measurement plot
+  * - rowe2
+    - Rowe statistic rho_2 measurement plot
+  * - rowe3
+    - Rowe statistic rho_3 measurement plot
+  * - rowe4
+    - Rowe statistic rho_4 measurement plot
+  * - rowe5
+    - Rowe statistic rho_5 measurement plot
   * - shearDensity_cl
     - Galaxy Galaxy-Lensing measured spectrum plot
   * - shearDensity_xi

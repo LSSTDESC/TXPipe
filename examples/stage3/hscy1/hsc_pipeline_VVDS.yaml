@@ -4,6 +4,7 @@ stages:
   #  - name: TXShearCalibration
   #  - name: TXSourceDiagnosticPlots
     - name: TXRoweStatistics  
+    - name: TXRoweStatisticsPlots
       #  - name: TXPSFDiagnostics
 # modules and packages to import that have pipeline
 # stages defined in them
