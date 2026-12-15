@@ -12,7 +12,7 @@ In TXPipe, I/O happens at the process level.  You can use the *striping* option 
 In some cases you also have to worry about memory usage, if each process uses lots of memory you may have to split over multiple nodes.
 
 The exact choices of what's most efficient depend on the size of the dataset used.
-See examples/cosmodc2/pipeline.yml for some choices for large-ish data sets.
+See examples/mocks/cosmodc2/pipeline.yml for some choices for large-ish data sets.
 
 Ingestion Parallelization
 -------------------------
@@ -39,4 +39,3 @@ Two-point Parallelization
 -------------------------
 
 Both the real-space and fourier-space two-point and covariance stages can efficiently use threads, so it's worth using the maximum number of them (64 on Cori Haswell).  The stages that do tomography (i.e. not the systematics ones) can also split the pairs over several nodes - it's worth doing so and using all your nodes.
-not parallelize very well, so in general it's only worth using a single process with a single thread for ingestion stages.
